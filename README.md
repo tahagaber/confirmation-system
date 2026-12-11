@@ -118,22 +118,32 @@ The server initializes the WhatsApp Web Puppeteer client and starts listening at
 - **Excel / CSV Upload** — Drag & drop `.xlsx` or `.csv` files directly into the browser.
 - **Manual Text Input** — Paste raw `Name, Phone` pairs or plain phone numbers.
 
-### 🔄 Bidirectional Google Sheets Sync
-- **Read:** Imports recipient name (Col A), phone (Col B), status (Col C), and comments (Col D) from the sheet.
-- **Write:** Every status change or comment typed in the dashboard is synced back to the Google Sheet in real-time via the Google Sheets API v4.
-- **Smart Range Resolution:** Automatically detects the active sheet tab name — no hardcoded `Sheet1` assumptions. Includes dual-layer retry fallback for maximum reliability.
+### 🔄 Bidirectional Google Sheets Sync (`Range A:G` + Tracking)
+- **Read (`A:G`):** Imports your Primary Sheet using default Range `A:G` (Name, Phone, Status, Comments/Links, plus preserved columns) and loads cached WhatsApp tracking columns if present.
+- **Auto WhatsApp Metadata Capture on Private DMs:** Whenever any private DM is dispatched (from Confirmation System, Private Absent DMs, Test Single Message, or Checker Invites), the backend resolves and saves **`WA_Username`**, **`WA_LID`**, and **`WA_Display_Name`** directly to dedicated tracking columns in your Primary Google Sheet without overwriting `A:G`.
+- **Write-Back Sync:** Every status change, comment, or group invitation (`Invite_Sent`, `Invite_Sent_At`) is synced back to the Google Sheet in real-time via the Google Sheets API v4 (using a serialized write queue).
+- **Smart Range Resolution:** Automatically detects the active sheet tab name — no hardcoded `Sheet1` assumptions. Includes headerless phone-first detection and dual-layer retry fallback for maximum reliability.
 - **Batch Attendance Sync:** Supports bulk-updating attendance statuses across hundreds of rows in a single batch request.
 
 ### 📅 Online Group Scheduling & Class Management
-- **Connected Schedule Sheet:** Syncs live with class/group schedules directly from Google Sheets (`A: Name`, `B: Link/JID`, `C: Time`, `D: Day/Date`).
+- **Connected Schedule Sheet:** Syncs live with class/group schedules directly from Google Sheets (`A: Name`, `B: Link/JID`, `C: Time`, `D: Day/Date`) and shares state between **Absent & Group Mention** and **Group Member Checker**.
 - **Smart Day Filter:** Real-time filtering by day of week (e.g., `الجمعة`, `السبت`, etc.) and instant group selection.
-- **Add New Groups:** Append new groups directly to the Google Sheet without leaving the dashboard.
+- **Add New Groups:** Append new groups directly to the Schedule Google Sheet from either tab and immediately sync across the UI.
 - **Dynamic Group Messaging:** Send broadcast announcements directly to groups using invite links or `@g.us` JIDs.
 
-### 👥 Attendance Manager & WhatsApp Absentee Mentions
-- **Interactive Attendance Modal:** Review attendees per group, filter by status, and toggle attendance (`Attending` / `Absent`).
+### 👥 Attendance Manager, Private Absent DMs & WhatsApp Mentions
+- **Interactive Attendance Modal & Absent Tab:** Review attendees per group, filter by status, and toggle attendance (`Attending` / `Absent`).
 - **One-Click Sheet Sync:** Push all attendance updates back to Column C of the Google Sheet with one click.
+- **Private Absent Messages + Live Countdown:** Segmented switcher between **Group Mention** and **Private Messages**, supporting personalized variables (`{name}`, `{date}`, `{time}`), anti-ban delay pacing, live countdown timer card, and stop/cancel control.
 - **Smart WhatsApp Group Mentions (`@mention`):** Formats phone numbers into international format, queries WhatsApp group participants, resolves JIDs, and posts an alert message in the group tagging every absent member directly.
+
+### 🕵️‍♂️ Group Member Checker & Missing Member Inviter (`NEW`)
+- **Synced Group Selector Cards:** Displays all schedule groups from **Google Sheet — Group Schedules** (with Today/Day filters, search, `+ Add Group` sync, plus live WhatsApp member count & `ADMIN` badge), with an optional toggle to browse all joined WhatsApp groups.
+- **Reuses Imported Primary Sheet (`A:G`) + Phone Normalization:** Automatically reads your already-imported Sheet contacts and normalizes local/Arabic numbers (`01xxxxxxxxx` / `٠١٠...` → `201xxxxxxxxx`). Includes a collapsible extra box for additional numbers or `@usernames` not in the Sheet (with duplicate-name protection).
+- **Multi-Signal Smart Matching:** Checks WhatsApp group participants using **Phone → `WA_LID` → `WA_Username` → live LID/metadata lookup → `WA_Display_Name` / unique full Name**, preventing false "Not Found" flags when members hide their numbers behind LID privacy or `@username`.
+- **`⚠️ Not Included` Warning Detection:** Detects people who are already inside the WhatsApp group but do not match anyone in your Primary Sheet, surfacing a dedicated warning banner and filter tab.
+- **One-Click Copy & Excel Export:** Copy `Name - Phone - Group` per row or per category (`Not Found`, `In Group`, `Not Included`, `All`), copy missing phones only, or export a multi-sheet `.xlsx` report.
+- **Missing Member Invite Dispatcher:** Auto-fetches the group invite link (when you are group Admin or from the schedule card), lets you customize `{name}`, `{group}`, `{link}` messages, sends private invites using your site's anti-ban delay & batch-rest settings with a live countdown card, and logs **`Invite_Sent`** + **`Invite_Sent_At`** back to Google Sheets.
 
 ### 🧹 Dual Deduplication Engine
 - **Phone Deduplication** — Detects and skips repeated phone numbers.
@@ -223,7 +233,7 @@ The service account credentials file (`calls-502909-*.json`) is referenced autom
 | **QR code not appearing** | Delete `.wwebjs_auth/` and `.wwebjs_cache/` directories, then restart the server. |
 | **Port 3000 already in use** | Kill existing Node processes: `Stop-Process -Name node -Force` (Windows) or `killall node` (macOS/Linux), then restart. |
 | **Google Sheet permission error** | Ensure the sheet is shared with the service account email as Editor (see above). |
-| **`Unable to parse range`** | The system auto-resolves sheet tab names. Ensure the Range field in the import modal is set to `A:D` (not `Sheet1!A:D`). |
+| **`Unable to parse range`** | The system auto-resolves sheet tab names. Ensure the Range field in the import modal is set to `A:G` (not `Sheet1!A:G`). |
 | **WhatsApp disconnects mid-batch** | The batch auto-pauses and resumes when reconnected. Check your phone's internet connection. |
 
 <br />
@@ -238,11 +248,27 @@ The service account credentials file (`calls-502909-*.json`) is referenced autom
 | `POST` | `/api/send-single-message` | Sends a one-off test message to a single number |
 | `POST` | `/api/send-group-message` | Sends a message directly to a WhatsApp group via link or JID |
 | `POST` | `/api/send-group-mention` | Sends an announcement tagging/mentioning specific attendees (e.g. absent members) |
+| `POST` | `/api/send-private-absent` | Sends personalized 1-on-1 private messages to absent members with delay pacing |
+| `POST` | `/api/cancel-private-absent` | Stops an active Private Absent DM dispatch job |
 | `POST` | `/api/batch-update-attendance` | Batch updates attendance status in Google Sheets (Col C) |
 | `GET` / `POST` | `/api/online-sheet/groups` | Fetches group schedule (Name, Link, Time, Day) from Google Sheet |
 | `POST` | `/api/online-sheet/add` | Appends a new group to the online schedule Google Sheet |
+| `GET` | `/api/checker/groups` | Lists joined WhatsApp groups with member counts and Admin status |
+| `POST` | `/api/checker/group-invite` | Resolves group metadata, member count, Admin flag, and invite link |
+| `POST` | `/api/checker/check` | Compares Primary Sheet (`A:G`) + extra entries against group participants (`Phone`, `WA_LID`, `WA_Username`, `WA_Display_Name`) & detects `Not Included` members |
+| `POST` | `/api/checker/send-invites` | Dispatches private group invites to Missing members with anti-ban delay and writes `Invite_Sent` / `Invite_Sent_At` |
+| `POST` | `/api/checker/cancel-invites` | Stops an active Checker Invite dispatch job |
 | `POST` | `/api/update-sheet-record` | Syncs status & comment back to a Google Sheet row |
 | `POST` | `/api/logout-whatsapp` | Resets WhatsApp session and generates a new QR code |
+
+<br />
+
+## 📝 Recent Changelog
+
+- **Group Member Checker & Missing Member Inviter (`#view-group-checker`)**: Added a dedicated sidebar tab to audit WhatsApp group membership directly against the imported Primary Google Sheet (`Range A:G`).
+- **Auto WhatsApp Identifier Tracking**: Private DMs (`Confirmation System`, `Private Absent`, `Single Test`, and `Checker Invites`) now capture **`WA_Username`**, **`WA_LID`**, and **`WA_Display_Name`** into dynamic tracking columns after existing Sheet data (with `DM_Last_Sent_At` removed per user preference).
+- **Multi-Signal Group Matching & `Not Included` Warning**: Enhanced participant resolution (`GroupMetadata.update`, `Contact.find`, `getContactLidAndPhone`, `enforceLidAndPnRetrieval`) and matching across **Phone → `WA_LID` → `WA_Username` → `WA_Display_Name` / Name**, alongside a **`⚠️ Not Included`** warning tab/banner for unlisted group members and copy helpers (`Name - Phone - Group`).
+- **Synced Group Schedules Cards**: Mirrored `Google Sheet — Group Schedules` cards inside Group Member Checker with two-way URL/sheet sync, `+ Add Group`, day filtering, and collapsible `Optional Extra` input with duplicate-name protection.
 
 <br />
 

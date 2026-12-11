@@ -217,6 +217,14 @@
                     <span class="text-[9px] font-mono bg-rose-500/20 text-rose-400 px-1.5 py-0.5 rounded-full font-bold">NEW</span>
                 </span>
             </button>
+
+            <button onclick="switchMainTab('group-checker', this)" class="nav-tab-btn w-full flex items-center px-4 py-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-medium group">
+                <span class="material-symbols-outlined mr-3 text-[22px] text-cyan-400 group-hover:scale-110 transition-transform">fact_check</span>
+                <span class="sidebar-text text-sm flex items-center justify-between flex-1">
+                    <span>Group Member Checker</span>
+                    <span class="text-[9px] font-mono bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 rounded-full font-bold">CHECK</span>
+                </span>
+            </button>
             
             <button onclick="switchMainTab('whatsapp-auth', this)" class="nav-tab-btn w-full flex items-center px-4 py-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-medium">
                 <span class="material-symbols-outlined mr-3 text-[22px]">qr_code_scanner</span>
@@ -1820,6 +1828,544 @@
                 </div>
             </div>
 
+            <!-- PAGE VIEW 7: GROUP MEMBER CHECKER -->
+            <div id="view-group-checker" class="page-view hidden space-y-6 max-w-7xl mx-auto">
+                <!-- Header Banner -->
+                <div class="bg-surface-container-low border border-outline-variant/30 p-6 rounded-3xl shadow-sm flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shadow-md">
+                            <span class="material-symbols-outlined text-[28px]">fact_check</span>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h3 class="font-extrabold text-xl text-on-surface">Group Member Checker</h3>
+                                <span class="text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 px-2.5 py-0.5 rounded-full">SMART MATCH</span>
+                            </div>
+                            <p class="text-xs text-on-surface-variant mt-1">Select any group from your schedule cards, check who from your imported Sheet (<code class="bg-surface-container px-1 rounded">A:G</code>) is inside or missing using Phone + <code class="bg-surface-container px-1 rounded">WA_LID</code> + <code class="bg-surface-container px-1 rounded">WA_Username</code> + <code class="bg-surface-container px-1 rounded">WA_Display_Name</code>, catch unlisted members, and invite missing contacts.</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <span id="checker-sheet-pill" class="text-[11px] font-mono font-bold bg-surface-container border border-outline-variant/40 text-on-surface-variant px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            <span>Primary Sheet: 0 contacts</span>
+                        </span>
+                        <button type="button" onclick="syncPrimarySheetFromChecker()" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/30 text-xs font-bold text-primary transition-all cursor-pointer" title="Reload / Sync Imported Sheet (Range A:G)">
+                            <span class="material-symbols-outlined text-[16px]">cloud_sync</span>
+                            <span>Sync Contacts</span>
+                        </button>
+                        <button type="button" onclick="refreshGroupCheckerGroups(true)" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-semibold text-on-surface transition-all cursor-pointer" title="Refresh WhatsApp & Schedule Groups">
+                            <span class="material-symbols-outlined text-[16px]">refresh</span>
+                            <span>Refresh Groups</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 1. GROUP SCHEDULES & WHATSAPP GROUPS CARDS (Mirrors & Syncs with Google Sheet — Group Schedules) -->
+                <div class="bg-surface-container-low border border-violet-500/30 p-5 rounded-3xl shadow-sm space-y-4 bg-gradient-to-r from-violet-950/20 via-surface-container-low to-surface-container-low">
+                    <!-- Top Header Row -->
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5">
+                            <span class="p-2 rounded-xl bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                                <span class="material-symbols-outlined text-[20px] block">table_view</span>
+                            </span>
+                            <div>
+                                <h4 class="text-xs font-bold text-violet-300 uppercase tracking-wider">1. Choose Group to Check (Synced with Group Schedules)</h4>
+                                <p class="text-[11px] text-on-surface-variant">Click any group card below — updates automatically whenever groups are added or loaded in Mentions</p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <!-- Source Switch: Schedule Sheet vs All Joined WA Groups -->
+                            <div class="p-1 bg-surface-container border border-outline-variant/30 rounded-xl flex items-center gap-1">
+                                <button type="button" id="btn-checker-source-schedule" onclick="switchCheckerGroupSource('schedule')"
+                                    class="px-3 py-1 rounded-lg text-[11px] font-bold bg-violet-600 text-white shadow-sm transition-all cursor-pointer flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">calendar_month</span>
+                                    <span>Schedule Sheet (<span id="checker-schedule-source-count">0</span>)</span>
+                                </button>
+                                <button type="button" id="btn-checker-source-wa" onclick="switchCheckerGroupSource('whatsapp')"
+                                    class="px-3 py-1 rounded-lg text-[11px] font-semibold text-on-surface-variant hover:text-on-surface transition-all cursor-pointer flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">groups</span>
+                                    <span>WhatsApp Groups (<span id="checker-wa-source-count">0</span>)</span>
+                                </button>
+                            </div>
+
+                            <button type="button" onclick="toggleCheckerAddGroupForm()"
+                                class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">add_circle</span>
+                                <span>+ Add Group</span>
+                            </button>
+
+                            <span id="checker-today-badge" class="text-[11px] font-mono font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                <span>Today: <span id="checker-today-label">Today</span></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Inline Add Group Form (hidden by default, saves directly to Schedule Google Sheet & syncs both tabs) -->
+                    <div id="checker-add-group-form" class="hidden p-4 rounded-2xl bg-surface-container/90 border border-emerald-500/30 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[16px]">playlist_add</span>
+                                <span>Add New Group to Group Schedules Sheet (Syncs Across Tabs)</span>
+                            </span>
+                            <button type="button" onclick="toggleCheckerAddGroupForm(false)" class="text-on-surface-variant hover:text-error text-xs font-bold cursor-pointer">Close</button>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <input type="text" id="checker-add-group-name" placeholder="Group Name (e.g. Q9-B3-UIUX-G1)" class="sm:col-span-3 bg-surface-container-low border border-outline-variant/40 px-3 py-2 rounded-xl text-xs text-on-surface outline-none focus:border-emerald-400" />
+                            <input type="text" id="checker-add-group-link" placeholder="WhatsApp Link (https://chat.whatsapp.com/...)" class="sm:col-span-4 bg-surface-container-low border border-outline-variant/40 px-3 py-2 rounded-xl text-xs text-on-surface font-mono outline-none focus:border-emerald-400" />
+                            <input type="text" id="checker-add-group-time" placeholder="Time (e.g. 19:00)" class="sm:col-span-2 bg-surface-container-low border border-outline-variant/40 px-3 py-2 rounded-xl text-xs text-on-surface font-mono outline-none focus:border-emerald-400" />
+                            <select id="checker-add-group-day" class="sm:col-span-2 bg-surface-container-low border border-outline-variant/40 px-2.5 py-2 rounded-xl text-xs text-on-surface outline-none focus:border-emerald-400">
+                                <option value="السبت">السبت</option>
+                                <option value="الأحد">الأحد</option>
+                                <option value="الاثنين">الاثنين</option>
+                                <option value="الثلاثاء">الثلاثاء</option>
+                                <option value="الأربعاء">الأربعاء</option>
+                                <option value="الخميس">الخميس</option>
+                                <option value="الجمعة">الجمعة</option>
+                            </select>
+                            <button type="button" id="btn-checker-save-new-group" onclick="saveNewGroupToScheduleSheet()" class="sm:col-span-1 px-3 py-2 rounded-xl bg-emerald-500 hover:brightness-110 text-on-primary font-bold text-xs cursor-pointer">
+                                Save
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Synced Schedule Sheet URL Row -->
+                    <div id="checker-schedule-url-row" class="flex flex-col sm:flex-row items-stretch gap-2">
+                        <div class="relative flex-1 flex items-center">
+                            <span class="material-symbols-outlined text-violet-400 text-[18px] absolute left-3 pointer-events-none">grid_on</span>
+                            <input type="text" id="checker-schedule-url-input"
+                                placeholder="Paste Group Schedules Google Sheet link (auto-synced with Absent & Group Mention tab)"
+                                class="w-full bg-surface-container border border-violet-500/40 pl-10 pr-3 py-2 rounded-xl text-xs text-on-surface focus:border-violet-400 outline-none transition-all font-mono placeholder:text-on-surface-variant/40"
+                                onchange="onCheckerScheduleUrlChange()"
+                                onkeydown="if(event.key==='Enter') loadCheckerScheduleUrl()" />
+                        </div>
+                        <button type="button" onclick="loadCheckerScheduleUrl()"
+                            class="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer">
+                            <span class="material-symbols-outlined text-[16px]">sync</span>
+                            <span>Load Groups</span>
+                        </button>
+                    </div>
+
+                    <!-- Filter & Search Bar -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/20">
+                        <div id="checker-schedule-filters" class="flex flex-wrap items-center gap-1.5">
+                            <button type="button" id="btn-checker-filter-today" onclick="filterCheckerGroups('today')"
+                                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">today</span>
+                                <span>Today Only</span>
+                                <span id="checker-today-count" class="text-[10px] px-1.5 rounded-full bg-emerald-500/30 font-mono">0</span>
+                            </button>
+                            <button type="button" id="btn-checker-filter-all" onclick="filterCheckerGroups('all')"
+                                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface-variant border border-outline-variant/30 text-xs font-semibold transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">list</span>
+                                <span>All</span>
+                                <span id="checker-all-count" class="text-[10px] px-1.5 rounded-full bg-surface-container-highest font-mono">0</span>
+                            </button>
+                            <select id="checker-day-filter" onchange="filterCheckerGroupsByDay(this.value)"
+                                class="bg-surface-container border border-outline-variant/30 px-2.5 py-1.5 rounded-lg text-xs text-on-surface focus:border-violet-400 outline-none cursor-pointer">
+                                <option value="">All Days</option>
+                                <option value="السبت">السبت (Saturday)</option>
+                                <option value="الأحد">الأحد (Sunday)</option>
+                                <option value="الاثنين">الاثنين (Monday)</option>
+                                <option value="الثلاثاء">الثلاثاء (Tuesday)</option>
+                                <option value="الأربعاء">الأربعاء (Wednesday)</option>
+                                <option value="الخميس">الخميس (Thursday)</option>
+                                <option value="الجمعة">الجمعة (Friday)</option>
+                            </select>
+                        </div>
+
+                        <div class="relative flex-1 sm:max-w-xs min-w-[180px]">
+                            <span class="material-symbols-outlined text-on-surface-variant/50 text-[16px] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+                            <input type="text" id="checker-group-search" placeholder="Search group name..."
+                                oninput="renderCheckerGroupCards()"
+                                class="w-full bg-surface-container border border-outline-variant/30 pl-8 pr-3 py-1.5 rounded-lg text-xs text-on-surface focus:border-violet-400 outline-none transition-all placeholder:text-on-surface-variant/40" />
+                        </div>
+                    </div>
+
+                    <!-- Group Cards Grid -->
+                    <div id="checker-groups-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
+                        <div class="col-span-full flex items-center justify-center gap-2 py-8 text-xs text-on-surface-variant opacity-70">
+                            <span class="material-symbols-outlined text-[20px] text-violet-400">groups</span>
+                            <span>Load your Group Schedules sheet or switch to WhatsApp Groups above</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. CHECK CONTROLS & INVITE MISSING PANEL (Clean 2-Column Layout) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <!-- Left (7 cols): Active Target + Contacts Ready + Start Check -->
+                    <div class="lg:col-span-7 bg-surface-container-low border border-cyan-500/30 p-6 rounded-3xl shadow-sm space-y-4">
+                        <div class="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                            <div class="flex items-center gap-2">
+                                <span class="material-symbols-outlined text-cyan-400 text-[20px]">verified_user</span>
+                                <h4 class="font-bold text-sm text-on-surface">2. Verify Primary Sheet Contacts (<code class="text-cyan-300 font-mono">A:G</code>)</h4>
+                            </div>
+                            <span class="text-[10px] font-mono text-primary bg-primary/10 px-2.5 py-0.5 rounded-full font-bold">01xx → 201xx AUTO</span>
+                        </div>
+
+                        <!-- Selected Group Live Preview Strip -->
+                        <div id="checker-selected-group-info" class="p-3.5 rounded-2xl bg-surface-container/80 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center flex-shrink-0">
+                                    <span class="material-symbols-outlined text-[18px]">group</span>
+                                </span>
+                                <div class="min-w-0">
+                                    <div id="checker-sel-group-name" class="font-bold text-on-surface truncate">No group selected yet</div>
+                                    <div id="checker-sel-group-sub" class="text-[10px] text-on-surface-variant font-mono truncate">Click any group card above or paste a link below</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                <span id="checker-sel-group-members-badge" class="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    — Members
+                                </span>
+                                <span id="checker-sel-group-admin-badge" class="hidden text-[10px] font-mono font-bold px-2 py-1 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/30">
+                                    ADMIN
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Manual Group Link Override (Compact) -->
+                        <div class="space-y-1">
+                            <label for="checker-manual-group-input" class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[13px]">link</span>
+                                <span>Selected Group Link / JID (Auto-filled from card)</span>
+                            </label>
+                            <input type="text" id="checker-manual-group-input" placeholder="Auto-filled when you click a group card, or paste a custom group link..."
+                                class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2 rounded-xl text-xs text-on-surface font-mono focus:border-cyan-400 outline-none transition-all placeholder:text-on-surface-variant/40" />
+                        </div>
+
+                        <!-- Loaded Contacts Summary Strip -->
+                        <div class="p-3.5 rounded-2xl bg-surface-container/60 border border-outline-variant/30 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="material-symbols-outlined text-primary text-[20px]">contacts</span>
+                                <div class="min-w-0">
+                                    <div id="checker-contacts-summary-title" class="text-xs font-bold text-on-surface">Primary Sheet Contacts: 0 loaded</div>
+                                    <div id="checker-contacts-summary-sub" class="text-[10px] text-on-surface-variant font-mono truncate">Uses the Sheet imported from the start (Range A:G) • Matches Phone, WA_LID, WA_Username &amp; WA_Display_Name</div>
+                                </div>
+                            </div>
+                            <button type="button" onclick="selectImportMode('sheet'); document.getElementById('import-modal').classList.remove('hidden');"
+                                class="px-3 py-1.5 rounded-xl bg-surface-container-highest hover:bg-primary/20 hover:text-primary border border-outline-variant/30 text-[11px] font-bold transition-all cursor-pointer flex-shrink-0">
+                                Change / Import Sheet
+                            </button>
+                        </div>
+
+                        <!-- Optional Extra Numbers / Usernames (Collapsed by default so Sheet contacts aren't pasted twice) -->
+                        <div class="rounded-2xl bg-surface-container/40 border border-outline-variant/20 overflow-hidden">
+                            <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                <button type="button" onclick="toggleCheckerExtraBox()" class="flex items-center gap-1.5 text-[11px] font-bold text-on-surface-variant hover:text-cyan-300 transition-colors cursor-pointer">
+                                    <span id="checker-extra-chevron" class="material-symbols-outlined text-[16px]">add_circle</span>
+                                    <span>Optional: Add Extra Numbers or @Usernames (Not in Sheet)</span>
+                                </button>
+                                <button type="button" id="btn-clear-checker-extra" onclick="clearCheckerExtraInput()" class="hidden text-[10px] font-mono text-rose-300 hover:text-rose-200 px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 cursor-pointer">
+                                    Clear Extra
+                                </button>
+                            </div>
+                            <div id="checker-extra-box" class="hidden px-3.5 pb-3.5 space-y-1.5 border-t border-outline-variant/15 pt-2.5">
+                                <div class="text-[10px] text-amber-300/90 font-mono">
+                                    Note: Your Primary Sheet contacts are checked automatically — only paste numbers or @usernames NOT already in your Sheet.
+                                </div>
+                                <textarea id="checker-extra-input" rows="2"
+                                    placeholder="Example (one per line): 01012345678 or @username (without spaces)"
+                                    class="w-full bg-surface-container border border-outline-variant/40 p-3 rounded-xl text-xs text-on-surface font-mono focus:border-primary focus:ring-1 focus:ring-primary/40 outline-none resize-none leading-relaxed placeholder:text-on-surface-variant/40"></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Start Group Check CTA -->
+                        <button type="button" id="btn-run-group-check" onclick="runGroupMemberCheck()"
+                            class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-primary via-emerald-400 to-cyan-400 hover:brightness-110 text-on-primary font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-primary/25 transition-all cursor-pointer">
+                            <span class="material-symbols-outlined text-[20px]">manage_search</span>
+                            <span>Start Group Check</span>
+                        </button>
+                    </div>
+
+                    <!-- Right (5 cols): Invite Not Found Members -->
+                    <div class="lg:col-span-5 bg-surface-container-low border border-rose-500/30 p-6 rounded-3xl shadow-xl space-y-4 bg-gradient-to-br from-rose-950/20 via-surface-container-low to-surface-container-low">
+                        <div class="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-300">
+                                    <span class="material-symbols-outlined text-[18px]">forward_to_inbox</span>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-sm text-on-surface">3. Invite Not Found Members</h4>
+                                    <p class="text-[10px] text-on-surface-variant">Privately send the group link using your site's Delay</p>
+                                </div>
+                            </div>
+                            <span id="checker-invite-missing-pill" class="text-[10px] font-mono font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 px-2.5 py-0.5 rounded-full">
+                                0 Missing
+                            </span>
+                        </div>
+
+                        <!-- Group Invite Link -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label for="checker-invite-link" class="text-[10px] font-bold text-rose-300/80 uppercase tracking-wider flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">link</span>
+                                    <span>Group Invite Link</span>
+                                </label>
+                                <span id="checker-invite-link-badge" class="text-[9px] font-mono px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant/30">
+                                    Not Set
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="text" id="checker-invite-link" placeholder="Auto-fetched if Admin or from Schedule card..."
+                                    class="flex-1 bg-surface-container border border-rose-500/40 px-3 py-2 rounded-xl text-xs text-on-surface font-mono focus:border-rose-400 outline-none transition-all placeholder:text-on-surface-variant/40" />
+                                <button type="button" onclick="autoFetchCheckerInviteLink()" title="Auto-fetch live group link from WhatsApp (if Admin)"
+                                    class="px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-bold text-cyan-300 flex items-center gap-1 transition-all cursor-pointer">
+                                    <span class="material-symbols-outlined text-[15px]">autorenew</span>
+                                    <span>Auto</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Invite Message Template -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label for="checker-invite-message" class="text-[10px] font-bold text-rose-300/80 uppercase tracking-wider flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">edit_note</span>
+                                    <span>Invitation Message</span>
+                                </label>
+                                <div class="flex items-center gap-1">
+                                    <button type="button" onclick="insertCheckerInviteTag('{name}')" class="text-[10px] font-mono text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 px-1.5 py-0.5 rounded transition-all cursor-pointer">+ {name}</button>
+                                    <button type="button" onclick="insertCheckerInviteTag('{group}')" class="text-[10px] font-mono text-cyan-300 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 px-1.5 py-0.5 rounded transition-all cursor-pointer">+ {group}</button>
+                                    <button type="button" onclick="insertCheckerInviteTag('{link}')" class="text-[10px] font-mono text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-1.5 py-0.5 rounded transition-all cursor-pointer">+ {link}</button>
+                                </div>
+                            </div>
+                            <textarea id="checker-invite-message" rows="3"
+                                class="w-full bg-surface-container border border-rose-500/40 px-3.5 py-2.5 rounded-2xl text-xs text-on-surface focus:border-rose-400 focus:ring-1 focus:ring-rose-400/50 outline-none transition-all resize-none font-mono leading-relaxed">مرحباً {name}، نرجو الانضمام إلى جروب {group} عبر الرابط التالي:
+{link}</textarea>
+                        </div>
+
+                        <!-- Delay Controls (Synced with site throttle settings) -->
+                        <div class="p-3 bg-surface-container/60 border border-outline-variant/30 rounded-2xl space-y-2">
+                            <div class="flex items-center justify-between text-[11px] font-bold text-on-surface">
+                                <span class="flex items-center gap-1.5">
+                                    <span class="material-symbols-outlined text-[15px] text-amber-400">schedule</span>
+                                    <span>Anti-Ban Safety Delay</span>
+                                </span>
+                                <span id="checker-delay-sync-label" class="text-[10px] font-mono text-emerald-400">Synced with Settings</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="space-y-1">
+                                    <label class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Min Delay (sec)</label>
+                                    <input type="number" id="checker-invite-min-delay" value="8" min="3" max="120"
+                                        class="w-full bg-surface-container border border-outline-variant/40 px-3 py-1.5 rounded-xl text-xs text-on-surface outline-none font-mono text-center focus:border-rose-400" />
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Max Delay (sec)</label>
+                                    <input type="number" id="checker-invite-max-delay" value="16" min="3" max="300"
+                                        class="w-full bg-surface-container border border-outline-variant/40 px-3 py-1.5 rounded-xl text-xs text-on-surface outline-none font-mono text-center focus:border-rose-400" />
+                                </div>
+                            </div>
+                            <label class="flex items-center gap-2 text-[11px] text-on-surface-variant cursor-pointer pt-1">
+                                <input type="checkbox" id="checker-skip-already-invited" class="w-3.5 h-3.5 accent-rose-500 rounded cursor-pointer" />
+                                <span>Skip contacts already marked <code class="bg-surface-container px-1 rounded text-emerald-300">Invite_Sent</code></span>
+                            </label>
+                        </div>
+
+                        <!-- Live Countdown & Progress Card -->
+                        <div id="checker-invite-progress-wrap" class="hidden bg-surface-container-low border border-rose-500/40 p-4 rounded-2xl shadow-lg relative overflow-hidden space-y-3">
+                            <div class="flex items-start justify-between">
+                                <div>
+                                    <div class="text-[10px] font-bold text-rose-300/80 uppercase tracking-wider mb-0.5 flex items-center gap-1">
+                                        <span class="material-symbols-outlined text-[14px] text-rose-400">schedule</span>
+                                        <span>Next Dispatch In</span>
+                                    </div>
+                                    <div class="font-mono text-3xl font-black text-rose-400 tracking-tight" id="checker-invite-countdown-timer">00:00s</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10px] font-bold text-on-surface-variant mb-0.5 uppercase tracking-wider">Invite Progress</div>
+                                    <div class="font-mono text-base font-bold text-on-surface" id="checker-invite-progress-count">0 / 0</div>
+                                    <span class="text-[10px] text-rose-300 font-mono font-bold" id="checker-invite-progress-pct">0%</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between text-xs border-t border-outline-variant/20 pt-2 font-mono">
+                                <div class="flex items-center gap-1.5 truncate max-w-[230px]">
+                                    <span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse flex-shrink-0"></span>
+                                    <span id="checker-invite-progress-label" class="text-rose-200 truncate">Preparing invites...</span>
+                                </div>
+                                <span class="text-[10px] text-amber-300 font-mono flex-shrink-0" id="checker-invite-delay-pattern">Anti-Ban Pacing</span>
+                            </div>
+                            <div class="w-full h-2 bg-surface-container rounded-full overflow-hidden">
+                                <div id="checker-invite-progress-bar" class="h-full bg-gradient-to-r from-rose-500 via-pink-500 to-emerald-400 rounded-full transition-all duration-500" style="width:0%"></div>
+                            </div>
+                            <div class="absolute bottom-0 left-0 right-0 h-1 bg-surface-container">
+                                <div class="h-full bg-rose-400 transition-all duration-1000 ease-linear" id="checker-invite-delay-tick" style="width: 0%;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="pt-2 border-t border-outline-variant/20 space-y-2">
+                            <button type="button" id="btn-checker-send-invites" onclick="sendCheckerInvitesToMissing()"
+                                class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 hover:brightness-110 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-rose-500/25 transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[18px]">send</span>
+                                <span>Send Group Link to Not Found</span>
+                            </button>
+                            <button type="button" id="btn-checker-cancel-invites" onclick="cancelCheckerInvites()"
+                                class="hidden w-full py-2.5 px-4 rounded-2xl bg-surface-container hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[16px]">stop_circle</span>
+                                <span>Stop Sending</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. CHECK RESULTS & WARNINGS DASHBOARD -->
+                <div id="checker-results-section" class="space-y-5">
+                    <!-- Checked Group Summary Banner -->
+                    <div id="checker-summary-banner" class="hidden bg-surface-container-low border border-cyan-500/30 p-5 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex items-center gap-3">
+                            <span class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center">
+                                <span class="material-symbols-outlined text-[22px]">verified</span>
+                            </span>
+                            <div>
+                                <div class="text-[10px] font-bold text-cyan-300 uppercase tracking-wider">Checked WhatsApp Group</div>
+                                <div id="checker-res-group-name" class="text-base font-extrabold text-on-surface">—</div>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+                            <span class="px-3 py-1.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface">
+                                Group Members: <strong id="checker-res-group-members" class="text-cyan-300">0</strong>
+                            </span>
+                            <span class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                                In Group: <strong id="checker-res-found-inline">0</strong>
+                            </span>
+                            <span class="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300">
+                                Not Found: <strong id="checker-res-notfound-inline">0</strong>
+                            </span>
+                            <span class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300">
+                                Not Included: <strong id="checker-res-notincluded-inline">0</strong>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Warning Banner for Members inside Group who are NOT in Sheet -->
+                    <div id="checker-not-included-banner" class="hidden bg-amber-500/10 border border-amber-500/40 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <span class="material-symbols-outlined text-amber-400 text-[24px]">warning</span>
+                            <div>
+                                <div class="text-xs font-black text-amber-300 uppercase tracking-wider">Warning: Unlisted Group Members Detected (Not Included in Sheet)</div>
+                                <p id="checker-not-included-banner-text" class="text-xs text-on-surface-variant mt-0.5">Some members inside this WhatsApp group do not match anyone in your Primary Sheet.</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="switchCheckerResultTab('not_included')"
+                            class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition-all cursor-pointer">
+                            View Not Included Warning List
+                        </button>
+                    </div>
+
+                    <!-- KPI Cards -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-surface-container-low border border-outline-variant/30 p-5 rounded-2xl">
+                            <div class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Total Checked</div>
+                            <div id="checker-kpi-total" class="text-3xl font-black text-cyan-300 font-mono mt-1">0</div>
+                            <div class="text-[11px] text-on-surface-variant mt-1">From Primary Sheet + Extra</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-emerald-500/30 p-5 rounded-2xl">
+                            <div class="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">In Group (Found)</div>
+                            <div id="checker-kpi-found" class="text-3xl font-black text-emerald-400 font-mono mt-1">0</div>
+                            <div id="checker-kpi-smart-sub" class="text-[11px] text-emerald-300/80 mt-1">0 matched via LID / Username / Name</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-rose-500/30 p-5 rounded-2xl">
+                            <div class="text-[10px] font-bold text-rose-300 uppercase tracking-wider">Not Found (Missing)</div>
+                            <div id="checker-kpi-not-found" class="text-3xl font-black text-rose-400 font-mono mt-1">0</div>
+                            <div class="text-[11px] text-rose-300/80 mt-1">Eligible for private group invite</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-amber-500/30 p-5 rounded-2xl">
+                            <div class="text-[10px] font-bold text-amber-300 uppercase tracking-wider">⚠️ Not Included in Sheet</div>
+                            <div id="checker-kpi-not-included" class="text-3xl font-black text-amber-400 font-mono mt-1">0</div>
+                            <div class="text-[11px] text-amber-300/80 mt-1">In group, missing from Sheet</div>
+                        </div>
+                    </div>
+
+                    <!-- Copy Buttons & Results Table Card -->
+                    <div class="bg-surface-container-low border border-outline-variant/30 rounded-3xl shadow-sm overflow-hidden">
+                        <!-- Copy & Export Toolbar -->
+                        <div class="p-4 bg-surface-container/60 border-b border-outline-variant/20 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" onclick="copyCheckerList('not_found')" class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer" title="Copy Name + Phone + Group for all Not Found members">
+                                    <span class="material-symbols-outlined text-[15px]">content_copy</span>
+                                    <span>Copy Not Found (Name + Phone + Group)</span>
+                                </button>
+                                <button type="button" onclick="copyCheckerList('found')" class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer" title="Copy Name + Phone + Group for all Found members">
+                                    <span class="material-symbols-outlined text-[15px]">content_copy</span>
+                                    <span>Copy Found (Name + Phone + Group)</span>
+                                </button>
+                                <button type="button" onclick="copyCheckerList('not_included')" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer" title="Copy Name + Phone + Group for unlisted group members">
+                                    <span class="material-symbols-outlined text-[15px]">warning</span>
+                                    <span>Copy Not Included (Name + Phone + Group)</span>
+                                </button>
+                                <button type="button" onclick="copyCheckerList('all')" class="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-highest text-on-surface border border-outline-variant/30 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer">
+                                    <span class="material-symbols-outlined text-[15px]">select_all</span>
+                                    <span>Copy All</span>
+                                </button>
+                                <button type="button" onclick="copyCheckerPhonesOnly('not_found')" class="px-3 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-highest text-cyan-300 border border-outline-variant/30 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer">
+                                    <span class="material-symbols-outlined text-[15px]">call</span>
+                                    <span>Copy Missing Phones</span>
+                                </button>
+                            </div>
+                            <button type="button" onclick="exportCheckerResultsToExcel()" class="px-3.5 py-1.5 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">download</span>
+                                <span>Export Excel</span>
+                            </button>
+                        </div>
+
+                        <!-- Filter Tabs & Search -->
+                        <div class="p-4 border-b border-outline-variant/20 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" id="checker-tab-not_found" onclick="switchCheckerResultTab('not_found')"
+                                    class="checker-filter-tab px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 transition-all cursor-pointer">
+                                    ❌ Not Found (<span id="checker-tab-count-not_found">0</span>)
+                                </button>
+                                <button type="button" id="checker-tab-found" onclick="switchCheckerResultTab('found')"
+                                    class="checker-filter-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/30 hover:text-on-surface transition-all cursor-pointer">
+                                    ✅ In Group (<span id="checker-tab-count-found">0</span>)
+                                </button>
+                                <button type="button" id="checker-tab-not_included" onclick="switchCheckerResultTab('not_included')"
+                                    class="checker-filter-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/30 hover:text-amber-300 transition-all cursor-pointer">
+                                    ⚠️ Not Included (<span id="checker-tab-count-not_included">0</span>)
+                                </button>
+                                <button type="button" id="checker-tab-all" onclick="switchCheckerResultTab('all')"
+                                    class="checker-filter-tab px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/30 hover:text-on-surface transition-all cursor-pointer">
+                                    📋 All Checked (<span id="checker-tab-count-all">0</span>)
+                                </button>
+                            </div>
+
+                            <div class="relative w-full sm:w-64">
+                                <span class="material-symbols-outlined text-on-surface-variant/60 text-[16px] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+                                <input type="text" id="checker-search-input" oninput="renderCheckerResultsTable()" placeholder="Search name, phone, @username, LID..."
+                                    class="w-full bg-surface-container border border-outline-variant/30 pl-9 pr-3 py-1.5 rounded-xl text-xs text-on-surface focus:border-cyan-400 outline-none transition-all placeholder:text-on-surface-variant/40" />
+                            </div>
+                        </div>
+
+                        <!-- Results Table -->
+                        <div class="overflow-x-auto max-h-[540px] overflow-y-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead class="sticky top-0 z-10 bg-surface-container border-b border-outline-variant/30">
+                                    <tr class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                        <th class="px-4 py-3"># / Row</th>
+                                        <th class="px-4 py-3">Name &amp; Phone</th>
+                                        <th class="px-4 py-3">WA Identifiers (Username / Display Name / LID)</th>
+                                        <th class="px-4 py-3">Group</th>
+                                        <th class="px-4 py-3 text-center">Membership Status</th>
+                                        <th class="px-4 py-3 text-center">Invite Status</th>
+                                        <th class="px-4 py-3 text-right">Copy</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="checker-results-tbody" class="divide-y divide-outline-variant/10 text-xs">
+                                    <tr>
+                                        <td colspan="7" class="px-6 py-12 text-center text-on-surface-variant font-medium">
+                                            Select a group card above and click <strong class="text-primary">Start Group Check</strong> to compare your Sheet contacts with WhatsApp group members.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
         </main>
     </div>
 
@@ -1922,7 +2468,7 @@
                     </div>
                     <div>
                         <label class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider block mb-1">Range (optional)</label>
-                        <input type="text" id="sheet-range" value="A:D" class="w-full bg-surface-container border border-outline-variant/40 p-3 rounded-xl text-xs text-on-surface focus:ring-1 focus:ring-primary outline-none">
+                        <input type="text" id="sheet-range" value="A:G" class="w-full bg-surface-container border border-outline-variant/40 p-3 rounded-xl text-xs text-on-surface focus:ring-1 focus:ring-primary outline-none">
                     </div>
                     <button id="btn-preview" onclick="fetchGoogleSheetRecords(); document.getElementById('import-modal').classList.add('hidden');" class="w-full bg-primary text-on-primary py-2.5 rounded-xl text-xs font-bold uppercase hover:brightness-110">Fetch Google Sheet Data</button>
                 </div>
