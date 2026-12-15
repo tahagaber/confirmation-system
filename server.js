@@ -358,8 +358,16 @@ async function getWhatsAppUserMetadata(jid) {
                             if (ContactGetters && typeof ContactGetters.getPushname === 'function') {
                                 dname = ContactGetters.getPushname(c) || '';
                             }
+                            if (!dname && ContactGetters && typeof ContactGetters.getNotifyName === 'function') {
+                                dname = ContactGetters.getNotifyName(c) || '';
+                            }
+                            if (!dname && ContactGetters && typeof ContactGetters.getDisplayName === 'function') {
+                                dname = ContactGetters.getDisplayName(c) || '';
+                            }
                             if (!dname) {
-                                dname = c.pushname || c.verifiedName || c.formattedName || c.name || c.shortName || '';
+                                const ser = (typeof c.serialize === 'function') ? c.serialize() : null;
+                                dname = c.pushname || c.notifyName || c.verifiedName || c.formattedName || c.name || c.shortName ||
+                                        ser?.pushname || ser?.notifyName || ser?.verifiedName || ser?.formattedName || ser?.name || ser?.shortName || '';
                             }
                             if (!dname && ContactGetters && typeof ContactGetters.getName === 'function') {
                                 dname = ContactGetters.getName(c) || '';
@@ -377,6 +385,20 @@ async function getWhatsAppUserMetadata(jid) {
                             c = await ContactCol.find(candidateWid).catch(() => null);
                         }
                         readContactFields(c);
+                        if ((!out.displayName || !out.username) && typeof ContactCol.find === 'function') {
+                            const refreshed = await ContactCol.find(candidateWid).catch(() => null);
+                            if (refreshed && refreshed !== c) readContactFields(refreshed);
+                        }
+                        if (!out.displayName && Collections.Chat) {
+                            const chatObj = Collections.Chat.get(candidateWid);
+                            if (chatObj) {
+                                if (chatObj.contact) readContactFields(chatObj.contact);
+                                const chatTitle = chatObj.formattedTitle || chatObj.name || '';
+                                if (!out.displayName && chatTitle && !/^\+?\d[\d\s-]+$/.test(chatTitle)) {
+                                    out.displayName = String(chatTitle).trim();
+                                }
+                            }
+                        }
                     }
                 } catch (_) {}
                 return out;
@@ -406,9 +428,21 @@ async function getWhatsAppUserMetadata(jid) {
 
     try {
         if (!result.displayName && typeof wwebClient.getContactById === 'function') {
-            const c = await wwebClient.getContactById(jid);
+            const c = await wwebClient.getContactById(jid).catch(() => null);
             if (c) {
                 result.displayName = c.pushname || c.verifiedName || c.name || c.shortName || '';
+            }
+            if (!result.displayName && result.lid && result.lid !== jid) {
+                const cLid = await wwebClient.getContactById(result.lid).catch(() => null);
+                if (cLid) {
+                    result.displayName = cLid.pushname || cLid.verifiedName || cLid.name || cLid.shortName || '';
+                }
+            }
+        }
+        if (!result.displayName && typeof wwebClient.getChatById === 'function') {
+            const ch = await wwebClient.getChatById(jid).catch(() => null);
+            if (ch && ch.name && !/^\+?\d[\d\s-]+$/.test(ch.name)) {
+                result.displayName = String(ch.name).trim();
             }
         }
     } catch (_) {}
@@ -668,6 +702,12 @@ async function updateContactTrackingInSheet({ spreadsheetId: rawId, phone, sheet
                 await sheets.spreadsheets.values.batchUpdate({
                     spreadsheetId,
                     requestBody: { valueInputOption: 'USER_ENTERED', data: batchData }
+                });
+                io.emit('sheet-tracking-updated', {
+                    spreadsheetId,
+                    phone: targetDigits || phone || '',
+                    matchedRows,
+                    fields
                 });
             }
 
@@ -1172,66 +1212,162 @@ app.post('/api/send-group-mention', async (req, res) => {
             return res.status(400).json({ error: 'Could not resolve WhatsApp group from link: ' + groupTarget });
         }
 
-        let mentionTargets = [];
-        let groupParticipants = [];
+        let finalMessage = String(message);
+        const mentionJids = [];
+        const seenMentionJids = new Set();
 
+        let resolvedGroup = null;
         try {
-            const chat = await wwebClient.getChatById(groupJid);
-            if (chat && Array.isArray(chat.participants)) {
-                groupParticipants = chat.participants;
-            }
-        } catch (chatErr) {
-            console.log('[Absent Mention] Could not fetch chat participants:', chatErr.message);
+            resolvedGroup = await resolveGroupAndFetchMembers({ jid: groupJid });
+        } catch (grpErr) {
+            console.log('[Absent Mention] resolveGroupAndFetchMembers warning:', grpErr.message);
         }
+
+        const participants = resolvedGroup?.participants || [];
+        const isLidGroup = Boolean(resolvedGroup?.isLidAddressingMode) || participants.some(p => p.rawId?.endsWith('@lid'));
+
+        // Resolve PN<->LID on unresolved group participants
+        if (participants.length > 0 && typeof wwebClient.getContactLidAndPhone === 'function') {
+            const unresolvedIdxs = [];
+            participants.forEach((p, idx) => {
+                if ((!p.phone && p.cleanLid?.serialized) || (p.phone && !p.cleanLid?.serialized)) {
+                    unresolvedIdxs.push(idx);
+                }
+            });
+            for (let start = 0; start < Math.min(unresolvedIdxs.length, 120); start += 15) {
+                const chunkIdxs = unresolvedIdxs.slice(start, start + 15);
+                const chunkIds = chunkIdxs.map(idx => {
+                    const p = participants[idx];
+                    return (!p.phone && p.cleanLid?.serialized) ? p.cleanLid.serialized : `${p.phone}@c.us`;
+                });
+                try {
+                    const pairs = await wwebClient.getContactLidAndPhone(chunkIds);
+                    if (Array.isArray(pairs)) {
+                        pairs.forEach((pair, pIdx) => {
+                            const targetP = participants[chunkIdxs[pIdx]];
+                            if (!targetP || !pair) return;
+                            if (!targetP.phone && pair.pn) {
+                                const digits = normalizePhoneDigits(String(pair.pn).replace(/@.+$/, ''));
+                                if (digits) targetP.phone = digits;
+                            }
+                            if (!targetP.cleanLid?.serialized && pair.lid) {
+                                targetP.lid = pair.lid;
+                                targetP.cleanLid = normalizeLidValue(pair.lid);
+                            }
+                        });
+                    }
+                } catch (_) {}
+            }
+        }
+
+        const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
         if (Array.isArray(absentList) && absentList.length > 0) {
-            for (const item of absentList) {
-                const rawPhone = String(item.phone || '').replace(/\D/g, '');
-                if (!rawPhone) continue;
-
-                // Normalize to Egyptian international number (20xxxxxxxxxx)
-                let intlPhone = rawPhone;
-                if (rawPhone.startsWith('01') && rawPhone.length === 11) {
-                    intlPhone = '20' + rawPhone.slice(1);
-                } else if (rawPhone.startsWith('1') && rawPhone.length === 10) {
-                    intlPhone = '20' + rawPhone;
+            // Batch-resolve LIDs for absent phone numbers in case group is LID-addressed
+            const liveLidByPhone = new Map();
+            if (isLidGroup && typeof wwebClient.getContactLidAndPhone === 'function') {
+                const jidsToLookup = absentList
+                    .map(it => normalizePhoneDigits(it.phone))
+                    .filter(Boolean)
+                    .map(d => `${d}@c.us`);
+                for (let s = 0; s < jidsToLookup.length; s += 15) {
+                    const chunk = jidsToLookup.slice(s, s + 15);
+                    try {
+                        const pairs = await wwebClient.getContactLidAndPhone(chunk);
+                        if (Array.isArray(pairs)) {
+                            pairs.forEach((pair, idx) => {
+                                const d = chunk[idx].replace(/@c\.us$/, '');
+                                if (pair && pair.lid) {
+                                    liveLidByPhone.set(d, normalizeLidValue(pair.lid).serialized);
+                                }
+                            });
+                        }
+                    } catch (_) {}
                 }
+            }
 
-                // 1. Check if participant exists in groupParticipants
-                let matched = groupParticipants.find(p => {
-                    const pUser = (p.id && p.id.user) ? String(p.id.user).replace(/\D/g, '') : '';
-                    const pPhone = (p.phoneNumber && typeof p.phoneNumber === 'string') ? p.phoneNumber.replace(/\D/g, '') : '';
-                    return pUser === intlPhone || pUser.endsWith(intlPhone) || intlPhone.endsWith(pUser) ||
-                           pPhone === intlPhone || pPhone.endsWith(intlPhone) || intlPhone.endsWith(pPhone);
+            for (const item of absentList) {
+                const rawPhone = String(item.phone || '').trim();
+                const intlPhone = normalizePhoneDigits(rawPhone);
+                const itemLid = normalizeLidValue(item.waLid);
+                const itemUname = normalizeUsername(item.waUsername);
+                const itemDisp = normalizeDisplayNameForMatch(item.waDisplayName || item.name);
+
+                // Match against group participants by Phone -> WA_LID -> WA_Username -> Display Name
+                let matched = participants.find(p => {
+                    if (intlPhone && p.phone) {
+                        if (p.phone === intlPhone) return true;
+                        if (p.phone.length >= 10 && intlPhone.length >= 10 && p.phone.slice(-10) === intlPhone.slice(-10)) {
+                            if (p.phone.startsWith('20') && intlPhone.startsWith('20')) return true;
+                        }
+                    }
+                    return false;
                 });
 
+                if (!matched && itemLid.serialized) {
+                    matched = participants.find(p =>
+                        (p.cleanLid?.serialized && p.cleanLid.serialized === itemLid.serialized) ||
+                        (p.cleanLid?.user && p.cleanLid.user === itemLid.user)
+                    );
+                }
+
+                if (!matched && itemUname) {
+                    matched = participants.find(p => p.cleanUsername && p.cleanUsername === itemUname);
+                }
+
+                if (!matched && itemDisp && itemDisp.length >= 4) {
+                    const dispMatches = participants.filter(p => !p.isMe && normalizeDisplayNameForMatch(p.displayName) === itemDisp);
+                    if (dispMatches.length === 1) matched = dispMatches[0];
+                }
+
+                let targetMentionJid = '';
                 if (matched) {
-                    try {
-                        const contact = await wwebClient.getContactById(matched.id._serialized);
-                        if (contact) mentionTargets.push(contact);
-                        else mentionTargets.push(matched.id._serialized);
-                    } catch (e) {
-                        mentionTargets.push(matched.id._serialized);
+                    if (isLidGroup || String(matched.rawId || '').endsWith('@lid')) {
+                        targetMentionJid = matched.cleanLid?.serialized || (String(matched.rawId || '').endsWith('@lid') ? matched.rawId : '') || liveLidByPhone.get(intlPhone) || (matched.phone ? `${matched.phone}@c.us` : matched.rawId);
+                    } else {
+                        targetMentionJid = matched.phone ? `${matched.phone}@c.us` : (matched.rawId || '');
                     }
-                } else {
-                    // Try to resolve contact directly by intl phone JID
-                    const standardJid = `${intlPhone}@c.us`;
-                    try {
-                        const contact = await wwebClient.getContactById(standardJid);
-                        if (contact) mentionTargets.push(contact);
-                        else mentionTargets.push(standardJid);
-                    } catch (e) {
-                        mentionTargets.push(standardJid);
-                    }
+                } else if (intlPhone) {
+                    targetMentionJid = (isLidGroup && (itemLid.serialized || liveLidByPhone.get(intlPhone)))
+                        ? (itemLid.serialized || liveLidByPhone.get(intlPhone))
+                        : `${intlPhone}@c.us`;
+                } else if (itemLid.serialized) {
+                    targetMentionJid = itemLid.serialized;
+                }
+
+                if (!targetMentionJid) continue;
+
+                const mentionUserPart = targetMentionJid.split('@')[0];
+                if (!seenMentionJids.has(targetMentionJid)) {
+                    seenMentionJids.add(targetMentionJid);
+                    mentionJids.push(targetMentionJid);
+                }
+
+                // Rewrite @<phone> (or @<name>) in the message text to @<mentionUserPart> so WhatsApp binds the mention tag in LID-mode groups
+                const tokensToReplace = new Set();
+                if (intlPhone) tokensToReplace.add(intlPhone);
+                if (rawPhone) {
+                    tokensToReplace.add(rawPhone.replace(/^@+/, ''));
+                    const rawDigits = rawPhone.replace(/\D/g, '');
+                    if (rawDigits) tokensToReplace.add(rawDigits);
+                }
+                for (const tok of tokensToReplace) {
+                    if (!tok || tok === mentionUserPart) continue;
+                    const re = new RegExp(`@${escapeRegex(tok)}(?![0-9])`, 'g');
+                    finalMessage = finalMessage.replace(re, `@${mentionUserPart}`);
+                }
+                if (item.name && finalMessage.includes(`@${item.name}`)) {
+                    const reName = new RegExp(`@${escapeRegex(item.name)}`, 'g');
+                    finalMessage = finalMessage.replace(reName, `@${mentionUserPart}`);
                 }
             }
         }
 
-        const options = mentionTargets.length > 0 ? { mentions: mentionTargets } : {};
-        console.log(`[Absent Mention] Dispatching to group ${groupJid} with ${mentionTargets.length} mentions...`);
-        await wwebClient.sendMessage(groupJid, message, options);
+        const options = mentionJids.length > 0 ? { mentions: mentionJids } : {};
+        console.log(`[Absent Mention] Dispatching to group ${groupJid} (LID mode: ${isLidGroup}) with ${mentionJids.length} string JID mentions...`);
+        await wwebClient.sendMessage(groupJid, finalMessage, options);
         console.log(`[Absent Mention] Successfully sent attendance mention report to group ${groupJid}`);
-        res.json({ success: true, count: mentionTargets.length, message: 'Mention message sent to WhatsApp group successfully!' });
+        res.json({ success: true, count: mentionJids.length, message: 'Mention message sent to WhatsApp group successfully!' });
     } catch (err) {
         console.error('Failed to send group mention:', err.message);
         res.status(500).json({ error: 'Failed to send group mention: ' + err.message });
@@ -2174,6 +2310,7 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
             name: groupName,
             memberCount: participants.length,
             isAdmin,
+            isLidAddressingMode: Boolean(gm.isLidAddressingMode),
             inviteCode: typeof inviteCode === 'string' ? inviteCode : '',
             participants
         };
@@ -2199,6 +2336,7 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
         name: groupData.name,
         memberCount: participants.length,
         isAdmin: Boolean(groupData.isAdmin),
+        isLidAddressingMode: Boolean(groupData.isLidAddressingMode),
         inviteLink: finalInviteLink,
         participants
     };
@@ -2645,15 +2783,36 @@ app.post('/api/checker/check', async (req, res) => {
             if (m) {
                 matchedParticipantIndices.add(m.idx);
                 const gp = participants[m.idx];
+                const resolvedUname = c.waUsername || gp.username || '';
+                const resolvedLid = c.waLid || gp.lid || '';
+                const resolvedDisp = c.waDisplayName || gp.displayName || '';
                 found.push({
                     ...c,
                     groupName: group.name,
                     status: 'Found',
                     matchedBy: m.matchedBy,
-                    waUsername: c.waUsername || gp.username || '',
-                    waLid: c.waLid || gp.lid || '',
-                    waDisplayName: c.waDisplayName || gp.displayName || ''
+                    waUsername: resolvedUname,
+                    waLid: resolvedLid,
+                    waDisplayName: resolvedDisp
                 });
+
+                // Backfill missing WA_Display_Name / WA_LID / WA_Username into the Sheet if newly discovered
+                if (effSheetId && c.source === 'sheet' && (
+                    (!c.waDisplayName && resolvedDisp) ||
+                    (!c.waLid && resolvedLid) ||
+                    (!c.waUsername && resolvedUname)
+                )) {
+                    updateContactTrackingInSheet({
+                        spreadsheetId: effSheetId,
+                        phone: c.phone,
+                        sheetRowIndex: c.sheetRowIndex,
+                        fields: {
+                            WA_Username: resolvedUname,
+                            WA_LID: resolvedLid,
+                            WA_Display_Name: resolvedDisp
+                        }
+                    }).catch(() => {});
+                }
             } else {
                 notFound.push({
                     ...c,

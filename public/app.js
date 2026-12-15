@@ -923,25 +923,49 @@ function parseManualText() {
     addLog(`Parsed ${allLoadedRecords.length} contacts from text. (Active Range: 1 - 100)`, 'success');
 }
 
-// Fetch Google Sheet
-async function fetchGoogleSheetRecords() {
-    const rawId = spreadsheetIdInput.value.trim();
+let _lastPrimarySheetSignature = '';
+let _primarySheetAutoSyncTimer = null;
+let _primarySheetSyncInFlight = false;
+
+function buildSheetRecordsSignature(records) {
+    if (!Array.isArray(records)) return '';
+    return records.map(r => [
+        r.sheetRowIndex || '',
+        r.name || '',
+        r.phone || '',
+        r.sheetStatus || '',
+        r.comment || '',
+        r.waUsername || '',
+        r.waLid || '',
+        r.waDisplayName || '',
+        r.inviteSent || '',
+        r.inviteSentAt || ''
+    ].join('|')).join('\n');
+}
+
+// Fetch Google Sheet (supports silent real-time auto-sync without disrupting UI)
+async function fetchGoogleSheetRecords(opts = {}) {
+    const { silent = false, preserveRange = false } = opts || {};
+    const rawId = (spreadsheetIdInput && spreadsheetIdInput.value.trim()) || currentSpreadsheetId || '';
     const spreadsheetId = extractSpreadsheetId(rawId);
     const range = (sheetRangeInput && sheetRangeInput.value.trim()) ? sheetRangeInput.value.trim() : 'A:G';
 
     if (!spreadsheetId) {
-        alert('Please enter a valid Google Sheet URL or ID.');
+        if (!silent) alert('Please enter a valid Google Sheet URL or ID.');
         return false;
     }
+
+    if (_primarySheetSyncInFlight && silent) return false;
+    _primarySheetSyncInFlight = true;
 
     currentSpreadsheetId = spreadsheetId;
     try {
         localStorage.setItem('system_taha_primary_sheet_id', spreadsheetId);
         localStorage.setItem('system_taha_sheet_range', range);
     } catch (_) {}
-    spreadsheetIdInput.value = spreadsheetId;
+    if (spreadsheetIdInput) spreadsheetIdInput.value = spreadsheetId;
     if (typeof updateCheckerSheetPill === 'function') updateCheckerSheetPill();
-    addLog(`Fetching Google Sheet (ID: ${spreadsheetId}, Range: ${range})...`, 'system');
+    if (!silent) addLog(`Fetching Google Sheet (ID: ${spreadsheetId}, Range: ${range})...`, 'system');
 
     try {
         const response = await fetch(`${socketServerUrl}/api/preview-sheet`, {
@@ -954,31 +978,109 @@ async function fetchGoogleSheetRecords() {
         if (!response.ok || data.error) throw new Error(data.error || 'Failed to fetch Google Sheet.');
 
         const currentGrp = getActiveGroupName();
-        setActiveGroupName(currentGrp, true, false);
+        if (!silent) setActiveGroupName(currentGrp, true, false);
 
-        allLoadedRecords = (data.records || []).map(r => ({
-            ...r,
-            groupName: currentGrp,
-            sheetStatus: r.sheetStatus || (r.status && r.status.includes('Sent') ? 'Attending' : 'Pending'),
-            comment: r.comment || ''
-        }));
+        // Preserve local session dispatch statuses (Sent / Failed) when syncing
+        const prevStatusByKey = new Map();
+        (allLoadedRecords || []).forEach(prev => {
+            if (prev.status && prev.status !== 'Pending') {
+                const k = prev.sheetRowIndex ? `r:${prev.sheetRowIndex}` : `p:${prev.phone}`;
+                prevStatusByKey.set(k, prev.status);
+            }
+        });
+
+        const nextRecords = (data.records || []).map(r => {
+            const k = r.sheetRowIndex ? `r:${r.sheetRowIndex}` : `p:${r.phone}`;
+            return {
+                ...r,
+                status: prevStatusByKey.get(k) || r.status,
+                groupName: currentGrp,
+                sheetStatus: r.sheetStatus || (r.status && r.status.includes('Sent') ? 'Attending' : 'Pending'),
+                comment: r.comment || ''
+            };
+        });
+
+        const nextSig = buildSheetRecordsSignature(nextRecords);
+        if (silent && nextSig === _lastPrimarySheetSignature && allLoadedRecords.length > 0) {
+            return true;
+        }
+        _lastPrimarySheetSignature = nextSig;
+        allLoadedRecords = nextRecords;
 
         detectGroupLinkFromRecords(allLoadedRecords);
         updateAttendanceUIStats();
 
-        rangeFromInput.value = 1;
-        rangeToInput.value = 100;
+        if (!preserveRange) {
+            rangeFromInput.value = 1;
+            rangeToInput.value = 100;
+        }
         applyRangeFilter();
         updateDashboardMiniStats();
         if (typeof updateCheckerSheetPill === 'function') updateCheckerSheetPill();
-        addLog(`Fetched ${allLoadedRecords.length} records from Google Sheet. (Active Range: 1 - 100)`, 'success');
+
+        // Keep Absent & Group Mention tab synced in real time when not mid-dispatch
+        if (typeof initAbsentTab === 'function' && typeof isPrivateAbsentSending !== 'undefined' && !isPrivateAbsentSending) {
+            const absentView = document.getElementById('view-attendance-mentions');
+            if (!silent || (absentView && !absentView.classList.contains('hidden'))) {
+                initAbsentTab();
+            }
+        }
+
+        // Keep Checker results table synced if already checked
+        if (typeof _checkerLastResult !== 'undefined' && _checkerLastResult) {
+            const syncMap = new Map();
+            allLoadedRecords.forEach(r => {
+                if (r.sheetRowIndex) syncMap.set(`r:${r.sheetRowIndex}`, r);
+                if (r.phone) syncMap.set(`p:${String(r.phone).replace(/\D/g, '').slice(-10)}`, r);
+            });
+            [...(_checkerLastResult.found || []), ...(_checkerLastResult.notFound || [])].forEach(item => {
+                const m = (item.sheetRowIndex && syncMap.get(`r:${item.sheetRowIndex}`)) ||
+                          (item.phone && syncMap.get(`p:${String(item.phone).replace(/\D/g, '').slice(-10)}`));
+                if (m) {
+                    if (m.waUsername) item.waUsername = m.waUsername;
+                    if (m.waLid) item.waLid = m.waLid;
+                    if (m.waDisplayName) item.waDisplayName = m.waDisplayName;
+                    if (m.inviteSent) item.inviteSent = m.inviteSent;
+                    if (m.inviteSentAt) item.inviteSentAt = m.inviteSentAt;
+                }
+            });
+            if (typeof renderCheckerResultsTable === 'function') renderCheckerResultsTable();
+        }
+
+        if (!silent) {
+            addLog(`Fetched ${allLoadedRecords.length} records from Google Sheet. (Active Range: 1 - 100)`, 'success');
+        }
         return true;
     } catch (error) {
         console.error(error);
-        addLog(`Google Sheet error: ${error.message}`, 'error');
-        alert(`Google Sheet Error:\n${error.message}`);
+        if (!silent) {
+            addLog(`Google Sheet error: ${error.message}`, 'error');
+            alert(`Google Sheet Error:\n${error.message}`);
+        }
         return false;
+    } finally {
+        _primarySheetSyncInFlight = false;
     }
+}
+
+function startPrimarySheetAutoSync() {
+    if (_primarySheetAutoSyncTimer) return;
+
+    // Auto-load saved Primary Sheet immediately on startup so contacts are ready without manual clicks
+    if (currentSpreadsheetId && (!allLoadedRecords || allLoadedRecords.length === 0)) {
+        fetchGoogleSheetRecords({ silent: true, preserveRange: false });
+    }
+
+    _primarySheetAutoSyncTimer = setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        if (!currentSpreadsheetId) return;
+        if (btnStart && btnStart.disabled) return;
+        if (typeof isPrivateAbsentSending !== 'undefined' && isPrivateAbsentSending) return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
+        fetchGoogleSheetRecords({ silent: true, preserveRange: true });
+    }, 12000);
 }
 
 // Export Batch to Excel
@@ -2928,6 +3030,7 @@ function initSettingsUI() {
         updateCheckerSheetPill();
     }
 
+    startPrimarySheetAutoSync();
     updateDashboardMiniStats();
 }
 
@@ -5540,4 +5643,38 @@ socket.on('checker-invite-progress', (data) => {
         showToast(`Group invites completed! Sent: ${data.sent}, Failed: ${data.failed}`, 'success');
         addLog(`[Checker Invites] Complete — Sent: ${data.sent}, Failed: ${data.failed}`, 'success');
     }
+});
+
+// Real-time Sheet tracking sync (WA_Username, WA_LID, WA_Display_Name, Invite_Sent)
+socket.on('sheet-tracking-updated', (payload) => {
+    if (!payload || !payload.fields) return;
+    const f = payload.fields;
+    const rowsSet = new Set(Array.isArray(payload.matchedRows) ? payload.matchedRows : []);
+    const tail = payload.phone ? String(payload.phone).replace(/\D/g, '').slice(-10) : '';
+
+    const applyUpdate = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(r => {
+            const rowHit = r.sheetRowIndex && rowsSet.has(r.sheetRowIndex);
+            const rTail = r.phone ? String(r.phone).replace(/\D/g, '').slice(-10) : '';
+            const phoneHit = tail && rTail && tail === rTail;
+            if (!rowHit && !phoneHit) return;
+
+            if (f.WA_Username) r.waUsername = f.WA_Username;
+            if (f.WA_LID) r.waLid = f.WA_LID;
+            if (f.WA_Display_Name) r.waDisplayName = f.WA_Display_Name;
+            if (f.Invite_Sent) r.inviteSent = f.Invite_Sent;
+            if (f.Invite_Sent_At) r.inviteSentAt = f.Invite_Sent_At;
+        });
+    };
+
+    applyUpdate(allLoadedRecords);
+    applyUpdate(slicedBatchRecords);
+    applyUpdate(absentTabAllRecords);
+    if (_checkerLastResult) {
+        applyUpdate(_checkerLastResult.found);
+        applyUpdate(_checkerLastResult.notFound);
+        if (typeof renderCheckerResultsTable === 'function') renderCheckerResultsTable();
+    }
+    if (typeof updateCheckerSheetPill === 'function') updateCheckerSheetPill();
 });

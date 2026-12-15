@@ -269,6 +269,8 @@ The service account credentials file (`calls-502909-*.json`) is referenced autom
 - **Auto WhatsApp Identifier Tracking**: Private DMs (`Confirmation System`, `Private Absent`, `Single Test`, and `Checker Invites`) now capture **`WA_Username`**, **`WA_LID`**, and **`WA_Display_Name`** into dynamic tracking columns after existing Sheet data (with `DM_Last_Sent_At` removed per user preference).
 - **Multi-Signal Group Matching & `Not Included` Warning**: Enhanced participant resolution (`GroupMetadata.update`, `Contact.find`, `getContactLidAndPhone`, `enforceLidAndPnRetrieval`) and matching across **Phone → `WA_LID` → `WA_Username` → `WA_Display_Name` / Name**, alongside a **`⚠️ Not Included`** warning tab/banner for unlisted group members and copy helpers (`Name - Phone - Group`).
 - **Synced Group Schedules Cards**: Mirrored `Google Sheet — Group Schedules` cards inside Group Member Checker with two-way URL/sheet sync, `+ Add Group`, day filtering, and collapsible `Optional Extra` input with duplicate-name protection.
+- **LID-Mode Group `@mention` Fix**: Updated `/api/send-group-mention` to resolve `isLidAddressingMode: true` groups, rewrite `@phone` tokens to matched `@lid` IDs, and pass string JIDs in `options.mentions` so mentions highlight and notify recipients reliably.
+- **Real-Time Sheet Auto-Sync**: Auto-loads the saved Primary Sheet on startup, polls silently every 12 seconds without disrupting typing or active dispatches, and pushes live `sheet-tracking-updated` events over Socket.io.
 
 <br />
 
