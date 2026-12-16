@@ -341,6 +341,11 @@ async function getWhatsAppUserMetadata(jid) {
                     let ContactGetters = null;
                     try { ContactGetters = window.require('WAWebContactGetters'); } catch (_) {}
 
+                    const isPlaceholderDisplayName = (val) => {
+                        const s = String(val || '').trim().toLowerCase();
+                        return !s || s === 'unknown user' || s === 'unknown' || s === '~' || /^\+?\d[\d\s-]+$/.test(s);
+                    };
+
                     const readContactFields = (c) => {
                         if (!c) return;
                         let uname = '';
@@ -356,21 +361,24 @@ async function getWhatsAppUserMetadata(jid) {
 
                         try {
                             if (ContactGetters && typeof ContactGetters.getPushname === 'function') {
-                                dname = ContactGetters.getPushname(c) || '';
+                                const pn = ContactGetters.getPushname(c) || '';
+                                if (!isPlaceholderDisplayName(pn)) dname = pn;
                             }
-                            if (!dname && ContactGetters && typeof ContactGetters.getNotifyName === 'function') {
-                                dname = ContactGetters.getNotifyName(c) || '';
+                            if (!dname && ContactGetters && typeof ContactGetters.getVerifiedName === 'function') {
+                                const vn = ContactGetters.getVerifiedName(c) || '';
+                                if (!isPlaceholderDisplayName(vn)) dname = vn;
                             }
-                            if (!dname && ContactGetters && typeof ContactGetters.getDisplayName === 'function') {
-                                dname = ContactGetters.getDisplayName(c) || '';
+                            if (!dname && ContactGetters && typeof ContactGetters.getName === 'function') {
+                                const nm = ContactGetters.getName(c) || '';
+                                if (!isPlaceholderDisplayName(nm)) dname = nm;
                             }
                             if (!dname) {
                                 const ser = (typeof c.serialize === 'function') ? c.serialize() : null;
-                                dname = c.pushname || c.notifyName || c.verifiedName || c.formattedName || c.name || c.shortName ||
-                                        ser?.pushname || ser?.notifyName || ser?.verifiedName || ser?.formattedName || ser?.name || ser?.shortName || '';
-                            }
-                            if (!dname && ContactGetters && typeof ContactGetters.getName === 'function') {
-                                dname = ContactGetters.getName(c) || '';
+                                const cand = [
+                                    c.pushname, c.verifiedName, c.formattedName, c.name, c.shortName,
+                                    ser?.pushname, ser?.verifiedName, ser?.formattedName, ser?.name, ser?.shortName
+                                ].find(v => !isPlaceholderDisplayName(v));
+                                if (cand) dname = cand;
                             }
                         } catch (_) {}
 
@@ -2247,13 +2255,23 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
 
                 let phoneRaw = (phoneWid && phoneWid.server !== 'lid') ? (phoneWid.user || '') : '';
                 let username = '';
-                let displayName = String(p.pushname || p.displayName || p.name || '').trim();
+                let displayName = '';
+                let savedName = '';
+                const isPlaceholderName = (v) => {
+                    const s = String(v || '').trim().toLowerCase();
+                    return !s || s === 'unknown user' || s === 'unknown' || s === '~' || /^\+?\d[\d\s-]+$/.test(s);
+                };
+                const rawParticipantName = String(p.pushname || p.displayName || p.name || '').trim();
+                if (!isPlaceholderName(rawParticipantName)) displayName = rawParticipantName;
+
                 let isMe = Boolean(
                     rawId === mePn || rawId === meLid ||
-                    (pUser && (pUser === mePnUser || pUser === meLidUser))
+                    (pUser && (pUser === mePnUser || pUser === meLidUser)) ||
+                    (phoneRaw && mePnUser && phoneRaw === mePnUser) ||
+                    (lidWid?.user && meLidUser && lidWid.user === meLidUser)
                 );
 
-                const contactWids = [pWidObj, phoneWid, lidWid].filter(Boolean);
+                const contactWids = [phoneWid, pWidObj, lidWid].filter(Boolean);
                 if (ApiContact && typeof ApiContact.getAlternateUserWid === 'function') {
                     try {
                         const alt = ApiContact.getAlternateUserWid(pWidObj);
@@ -2267,7 +2285,11 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
                         c = await ContactCol.find(cw).catch(() => null);
                     }
                     if (!c) continue;
-                    if (c.isMe) isMe = true;
+                    try {
+                        if (c.isMe || (ContactGetters && typeof ContactGetters.getIsMe === 'function' && ContactGetters.getIsMe(c))) {
+                            isMe = true;
+                        }
+                    } catch (_) {}
                     if (!phoneRaw && c.phoneNumber && c.phoneNumber.server !== 'lid') {
                         phoneRaw = c.phoneNumber.user || '';
                     }
@@ -2282,13 +2304,25 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
                         }
                     } catch (_) {}
                     try {
+                        if (!savedName) {
+                            const sn = (ContactGetters && typeof ContactGetters.getName === 'function' ? ContactGetters.getName(c) : '') ||
+                                       c.name ||
+                                       (ContactGetters && typeof ContactGetters.getShortName === 'function' ? ContactGetters.getShortName(c) : '') ||
+                                       c.shortName || '';
+                            if (!isPlaceholderName(sn)) savedName = String(sn).trim();
+                        }
+                    } catch (_) {}
+                    try {
                         if (!displayName) {
                             const dn = (ContactGetters && typeof ContactGetters.getPushname === 'function' ? ContactGetters.getPushname(c) : '') ||
-                                       c.pushname || c.verifiedName || c.formattedName || c.name || c.shortName || '';
-                            if (dn) displayName = String(dn).trim();
+                                       (ContactGetters && typeof ContactGetters.getVerifiedName === 'function' ? ContactGetters.getVerifiedName(c) : '') ||
+                                       c.pushname || c.verifiedName || c.formattedName || '';
+                            if (!isPlaceholderName(dn)) displayName = String(dn).trim();
                         }
                     } catch (_) {}
                 }
+
+                if (!displayName && savedName) displayName = savedName;
 
                 const pIsAdmin = Boolean(p.isAdmin || p.isSuperAdmin);
                 if (isMe && pIsAdmin) isAdmin = true;
@@ -2298,6 +2332,7 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
                     lid: lidWid?._serialized || '',
                     phoneRaw,
                     username,
+                    savedName,
                     displayName,
                     isAdmin: pIsAdmin,
                     isMe
@@ -2320,12 +2355,18 @@ async function resolveGroupAndFetchMembers({ jid, link, name }) {
         throw new Error(groupData?.error || 'Could not retrieve group details.');
     }
 
-    const participants = (groupData.participants || []).map(p => ({
-        ...p,
-        phone: normalizePhoneDigits(p.phoneRaw),
-        cleanUsername: normalizeUsername(p.username),
-        cleanLid: normalizeLidValue(p.lid)
-    }));
+    const myPhoneDigits = normalizePhoneDigits(wwebClient.info?.wid?.user || '');
+    const participants = (groupData.participants || []).map(p => {
+        const normPhone = normalizePhoneDigits(p.phoneRaw);
+        const isSelf = Boolean(p.isMe || (myPhoneDigits && normPhone && normPhone === myPhoneDigits));
+        return {
+            ...p,
+            isMe: isSelf,
+            phone: normPhone,
+            cleanUsername: normalizeUsername(p.username),
+            cleanLid: normalizeLidValue(p.lid)
+        };
+    });
 
     const finalInviteLink = groupData.inviteCode
         ? `https://chat.whatsapp.com/${groupData.inviteCode}`
@@ -2824,17 +2865,20 @@ app.post('/api/checker/check', async (req, res) => {
         });
 
         // 4. Warning list: members inside WhatsApp group who are NOT included in the Sheet
+        const myPhoneDigits = normalizePhoneDigits(wwebClient.info?.wid?.user || '');
         const notIncluded = [];
         participants.forEach((p, idx) => {
-            if (matchedParticipantIndices.has(idx) || p.isMe) return;
+            const isSelfAfterResolve = Boolean(p.isMe || (myPhoneDigits && p.phone && p.phone === myPhoneDigits));
+            if (matchedParticipantIndices.has(idx) || isSelfAfterResolve) return;
             const displayIdentifier = p.phone || p.lid || p.rawId;
+            const bestName = p.savedName || p.displayName || (p.username ? `@${p.username}` : 'Unknown Member');
             notIncluded.push({
-                name: p.displayName || (p.username ? `@${p.username}` : 'Unknown Member'),
+                name: bestName,
                 phone: p.phone || '',
                 displayIdentifier,
                 waUsername: p.username || '',
                 waLid: p.lid || '',
-                waDisplayName: p.displayName || '',
+                waDisplayName: p.displayName || p.savedName || '',
                 isAdmin: Boolean(p.isAdmin),
                 groupName: group.name,
                 status: 'Not Included in Sheet'
