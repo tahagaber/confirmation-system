@@ -45,13 +45,33 @@ A production-grade, real-time WhatsApp bulk messaging and confirmation system wi
 ```
 confirmation-system/
 │
-├── server.js                        # Core backend — API routes, Socket.io, WhatsApp client
+├── server.js                        # App entry point (Express, Socket.io & WhatsApp startup)
+├── src/                             # Modular backend architecture
+│   ├── state.js                     # Shared runtime state, Express app, Socket.io instance
+│   ├── utils/
+│   │   └── normalizers.js           # Phone/Arabic normalization, LID/Username & Spintax helpers
+│   ├── services/
+│   │   ├── googleSheets.js          # Google Sheets API v4 client, read/write lock, tracking sync
+│   │   ├── whatsapp.js              # WhatsApp Web client, fast batch metadata, group resolver
+│   │   └── bulkSender.js            # Confirmation System background queue & anti-ban pacing
+│   └── routes/
+│       ├── messagingRoutes.js       # Bulk send, single test, group @mentions, private absent DMs
+│       ├── onlineSheetRoutes.js     # Group Schedules Sheet read & append endpoints
+│       └── checkerRoutes.js         # Group Member Checker, Not Included warnings & missing invites
 ├── .env                             # Environment variables (PORT, API keys)
 │
 ├── public/                          # Client-side dashboard
 │   ├── index.html                   # Dashboard layout & UI components
-│   ├── app.js                       # Frontend logic, WebSocket client, chart engine
-│   └── style.css                    # Executive Slate & Emerald design system
+│   ├── style.css                    # Executive Slate & Emerald design system
+│   └── js/                          # Modular frontend scripts (loaded in order by index.html)
+│       ├── core.js                  # Socket connection, shared state, templates, delays, tabs
+│       ├── importSync.js            # Import modal, Excel/Paste/Sheets fetch, real-time auto-sync
+│       ├── recipientsTable.js       # Recipient table, inline sheet sync, Absent Mention modal
+│       ├── dashboardAndSocket.js    # KPIs, SVG charts, audit table, live socket job updates
+│       ├── absentTab.js             # Absent & Group Mention tab + Private Absent DM sender
+│       ├── onlineSheet.js           # Google Sheet — Group Schedules cards & filters
+│       ├── groupChecker.js          # Group Member Checker & Missing Member Inviter UI
+│       └── bootstrap.js             # App startup & DOM initialization
 │
 ├── google-apps-script/              # Standalone Google Sheet sidebar (optional)
 │   ├── Code.gs                      # Apps Script backend handler
@@ -271,6 +291,8 @@ The service account credentials file (`calls-502909-*.json`) is referenced autom
 - **Synced Group Schedules Cards**: Mirrored `Google Sheet — Group Schedules` cards inside Group Member Checker with two-way URL/sheet sync, `+ Add Group`, day filtering, and collapsible `Optional Extra` input with duplicate-name protection.
 - **LID-Mode Group `@mention` Fix**: Updated `/api/send-group-mention` to resolve `isLidAddressingMode: true` groups, rewrite `@phone` tokens to matched `@lid` IDs, and pass string JIDs in `options.mentions` so mentions highlight and notify recipients reliably.
 - **Real-Time Sheet Auto-Sync**: Auto-loads the saved Primary Sheet on startup, polls silently every 12 seconds without disrupting typing or active dispatches, and pushes live `sheet-tracking-updated` events over Socket.io.
+- **Fast All-Member Name Resolution**: Excludes own WhatsApp account reliably from `Not Included`, extracts saved contact names + public pushnames/chat notifyNames in parallel (`getWhatsAppUsersMetadataBatch`), and eliminates `"Unknown Member"` fallbacks.
+- **Modular Codebase Refactor**: Split monolithic `server.js` into `src/` (`state.js`, `utils/normalizers.js`, `services/*`, `routes/*`) and `public/app.js` into focused `public/js/*` modules for cleaner analysis and maintenance.
 
 <br />
 
