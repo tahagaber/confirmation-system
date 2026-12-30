@@ -8,6 +8,7 @@ const { createWhatsAppClient } = require('./src/services/whatsapp');
 const messagingRoutes = require('./src/routes/messagingRoutes');
 const onlineSheetRoutes = require('./src/routes/onlineSheetRoutes');
 const checkerRoutes = require('./src/routes/checkerRoutes');
+const paymentRoutes = require('./src/routes/paymentRoutes');
 
 const { app, server, io, PORT } = state;
 
@@ -22,6 +23,7 @@ createWhatsAppClient();
 app.use(messagingRoutes);
 app.use(onlineSheetRoutes);
 app.use(checkerRoutes);
+app.use(paymentRoutes);
 
 // Global Error Handler
 app.use((err, req, res, next) => {

@@ -225,6 +225,14 @@
                     <span class="text-[9px] font-mono bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 rounded-full font-bold">CHECK</span>
                 </span>
             </button>
+
+            <button onclick="switchMainTab('payment', this)" class="nav-tab-btn w-full flex items-center px-4 py-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-medium group">
+                <span class="material-symbols-outlined mr-3 text-[22px] text-amber-400 group-hover:scale-110 transition-transform">payments</span>
+                <span class="sidebar-text text-sm flex items-center justify-between flex-1">
+                    <span>payment</span>
+                    <span class="text-[9px] font-mono bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded-full font-bold">SALARY</span>
+                </span>
+            </button>
             
             <button onclick="switchMainTab('whatsapp-auth', this)" class="nav-tab-btn w-full flex items-center px-4 py-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all font-medium">
                 <span class="material-symbols-outlined mr-3 text-[22px]">qr_code_scanner</span>
@@ -2366,6 +2374,441 @@
                 </div>
             </div>
 
+            <!-- PAGE VIEW 8: PAYMENT & SESSION SALARY TRACKER (Completely Isolated) -->
+            <div id="view-payment" class="page-view hidden space-y-6 max-w-7xl mx-auto">
+                <!-- Sheet Connect Gate (shown when no sheet URL is saved in this browser) -->
+                <div id="payment-auth-panel" class="max-w-2xl mx-auto bg-surface-container-low border border-amber-500/30 p-7 rounded-3xl shadow-xl space-y-5">
+                    <div class="flex items-center gap-4 border-b border-outline-variant/20 pb-4">
+                        <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                            <span class="material-symbols-outlined text-[28px]">payments</span>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-extrabold text-on-surface">Payment &amp; Sessions Tracker</h3>
+                            <p class="text-xs text-on-surface-variant mt-0.5">Connect your own Google Sheet to calculate sessions, covers, additions, and monthly salary automatically.</p>
+                        </div>
+                    </div>
+
+                    <!-- Service Account Email Box -->
+                    <div class="p-4 rounded-2xl bg-surface-container border border-primary/30 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-primary flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[16px]">lock</span>
+                                <span>1. Share your Private Google Sheet as Editor with this Service Account:</span>
+                            </span>
+                            <button type="button" onclick="copyPaymentServiceAccountEmail()" class="px-2.5 py-1 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                                <span class="material-symbols-outlined text-[13px]">content_copy</span>
+                                <span>Copy Email</span>
+                            </button>
+                        </div>
+                        <div id="payment-sa-email" class="font-mono text-xs text-on-surface bg-surface-container-low px-3 py-2 rounded-xl border border-outline-variant/30 select-all break-all">Loading...</div>
+                        <p class="text-[11px] text-on-surface-variant">Required columns in Tab 1 (any column order, matched by header name): <code class="text-amber-300 font-mono">name, time, date, type, cover, session</code></p>
+                    </div>
+
+                    <form id="payment-connect-form" onsubmit="event.preventDefault(); connectPaymentSheet();" class="space-y-4">
+                        <div class="space-y-1.5">
+                            <label for="payment-sheet-url-input" class="text-xs font-bold text-on-surface-variant block">2. Your Google Sheet Link or ID (Saved locally in this browser only)</label>
+                            <input type="text" id="payment-sheet-url-input" required
+                                placeholder="https://docs.google.com/spreadsheets/d/..."
+                                class="w-full bg-surface-container border border-outline-variant/40 px-4 py-2.5 rounded-xl text-xs text-on-surface font-mono focus:border-amber-400 outline-none" />
+                        </div>
+
+                        <div id="payment-auth-error" class="hidden p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 font-semibold"></div>
+
+                        <button type="submit" id="btn-payment-connect"
+                            class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:brightness-110 text-on-primary font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer">
+                            <span class="material-symbols-outlined text-[18px]">login</span>
+                            <span>Connect Sheet &amp; Open Tracker</span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Connected Payment Dashboard -->
+                <div id="payment-dashboard-panel" class="hidden space-y-6">
+                    <!-- Top Header Banner -->
+                    <div class="bg-surface-container-low border border-outline-variant/30 p-5 rounded-3xl shadow-sm flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                                <span class="material-symbols-outlined text-[26px]">payments</span>
+                            </div>
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-xl font-extrabold text-on-surface">Payment Dashboard</h3>
+                                    <span id="payment-cairo-clock-badge" class="text-[11px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 px-2.5 py-0.5 rounded-full">Cairo: --:--</span>
+                                    <span class="text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">Real-Time Sync</span>
+                                </div>
+                                <p id="payment-sheet-subtitle" class="text-xs text-on-surface-variant font-mono mt-1">Connected Sheet • 7 PM–10 PM Cairo Cutoff Active</p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" onclick="openPaymentAddGroupModal()" class="px-3.5 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                                <span class="material-symbols-outlined text-[16px]">group_add</span>
+                                <span>+ Add Group</span>
+                            </button>
+                            <button type="button" onclick="openPaymentAddCoverModal()" class="px-3.5 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                                <span class="material-symbols-outlined text-[16px]">volunteer_activism</span>
+                                <span>I Covered Here</span>
+                            </button>
+                            <button type="button" onclick="exportPaymentPdf()" class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer" title="Export Selected Month as PDF">
+                                <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+                                <span>Export PDF</span>
+                            </button>
+                            <label class="px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-xs font-semibold text-on-surface flex items-center gap-2 cursor-pointer select-none" title="Include All Months Totals &amp; Forecast table in exported PDF">
+                                <input type="checkbox" id="payment-pdf-include-all-months" class="accent-cyan-400 cursor-pointer" />
+                                <span>Include All Months Total</span>
+                            </label>
+                            <a id="payment-open-sheet-link" href="#" target="_blank" class="px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-semibold text-on-surface flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[15px]">open_in_new</span>
+                                <span>Sheet</span>
+                            </a>
+                            <button type="button" id="btn-payment-refresh" onclick="refreshPaymentDashboard(false)" class="px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-semibold text-on-surface flex items-center gap-1 cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">sync</span>
+                                <span>Refresh</span>
+                            </button>
+                            <button type="button" onclick="logoutPaymentSheet()" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer">
+                                <span class="material-symbols-outlined text-[15px]">logout</span>
+                                <span>Logout</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Missing Headers Warning -->
+                    <div id="payment-missing-headers-alert" class="hidden bg-rose-500/10 border border-rose-500/40 p-4 rounded-2xl text-xs text-rose-300 space-y-1"></div>
+
+                    <!-- Incomplete Rows Prompt (Missing name / date / type) -->
+                    <div id="payment-incomplete-panel" class="hidden bg-amber-500/10 border border-amber-500/40 p-5 rounded-3xl space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                                <span class="material-symbols-outlined text-[20px]">warning</span>
+                                <span>Incomplete Sheet Rows (Excluded from calculations until completed):</span>
+                            </div>
+                            <span id="payment-incomplete-count" class="text-[11px] font-mono bg-amber-500/20 text-amber-200 px-2.5 py-0.5 rounded-full">0</span>
+                        </div>
+                        <div id="payment-incomplete-list" class="space-y-2.5"></div>
+                    </div>
+
+                    <!-- Simple Top KPI Cards -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-surface-container-low border border-emerald-500/30 p-5 rounded-2xl">
+                            <div class="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">Total Worked Sessions</div>
+                            <div id="payment-kpi-total-worked" class="text-3xl font-black text-emerald-400 font-mono mt-1">0</div>
+                            <div id="payment-kpi-total-worked-sub" class="text-[11px] text-on-surface-variant mt-1">0 Single Group • 0 Merged Groups</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-primary/30 p-5 rounded-2xl">
+                            <div class="text-[11px] font-bold text-primary uppercase tracking-wider">This Week</div>
+                            <div id="payment-kpi-week-worked" class="text-3xl font-black text-primary font-mono mt-1">0 Done</div>
+                            <div id="payment-kpi-week-pending-sub" class="text-[11px] text-amber-300 mt-1">0 Pending (after 10 PM)</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-cyan-500/30 p-5 rounded-2xl">
+                            <div class="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">Selected Month</div>
+                            <div id="payment-kpi-month-total" class="text-3xl font-black text-cyan-300 font-mono mt-1">0 EGP</div>
+                            <div id="payment-kpi-month-sub" class="text-[11px] text-on-surface-variant mt-1">0 Sessions Worked</div>
+                        </div>
+                        <div class="bg-surface-container-low border border-amber-500/30 p-5 rounded-2xl">
+                            <div class="text-[11px] font-bold text-amber-300 uppercase tracking-wider">Upcoming Months</div>
+                            <div id="payment-kpi-future-total" class="text-3xl font-black text-amber-300 font-mono mt-1">0 EGP</div>
+                            <div id="payment-kpi-future-sub" class="text-[11px] text-on-surface-variant mt-1">Jan, Feb &amp; future forecast</div>
+                        </div>
+                    </div>
+
+                    <!-- Simple All-Months Salary Table with Past / Current / Upcoming Filter -->
+                    <div class="bg-surface-container-low border border-outline-variant/30 p-5 rounded-3xl space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h4 class="font-bold text-sm text-on-surface flex items-center gap-2">
+                                    <span class="material-symbols-outlined text-primary text-[18px]">calendar_month</span>
+                                    <span>Months Salary &amp; Forecast</span>
+                                </h4>
+                                <p class="text-[11px] text-on-surface-variant mt-0.5">Filter by All / Upcoming (Jan, Feb...) / Current / Past, or click any row to inspect &amp; export PDF.</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <div class="flex items-center gap-1 bg-surface-container p-1 rounded-xl border border-outline-variant/30">
+                                    <button type="button" id="pmf-all" onclick="setPaymentMonthsFilter('all')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-primary text-on-primary cursor-pointer">All</button>
+                                    <button type="button" id="pmf-future" onclick="setPaymentMonthsFilter('future')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-on-surface-variant cursor-pointer">Upcoming</button>
+                                    <button type="button" id="pmf-current" onclick="setPaymentMonthsFilter('current')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-on-surface-variant cursor-pointer">Current</button>
+                                    <button type="button" id="pmf-past" onclick="setPaymentMonthsFilter('past')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-on-surface-variant cursor-pointer">Past</button>
+                                </div>
+                                <select id="payment-top-month-filter" onchange="if(this.value){ onPaymentMonthChange(this.value); }"
+                                    class="bg-surface-container border border-cyan-500/40 px-2.5 py-1.5 rounded-xl text-xs font-mono text-on-surface outline-none cursor-pointer"></select>
+                                <span class="px-3 py-1 rounded-xl bg-primary/15 border border-primary/30 text-primary text-xs font-mono font-bold">
+                                    All-Time Earned: <span id="payment-alltime-total">0 EGP</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="bg-surface-container border-b border-outline-variant/30 text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                    <tr>
+                                        <th class="px-3 py-2.5">Month</th>
+                                        <th class="px-3 py-2.5">Sessions (Single Group / Merged Groups)</th>
+                                        <th class="px-3 py-2.5">I Covered (No Add Bonus)</th>
+                                        <th class="px-3 py-2.5">WA Groups Added</th>
+                                        <th class="px-3 py-2.5 text-right">Earned / Expected Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="payment-all-months-tbody" class="divide-y divide-outline-variant/15"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Two Clean Panels: This Week + Selected Month Details -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                        <!-- This Week Sessions (5 cols) -->
+                        <div class="lg:col-span-5 bg-surface-container-low border border-outline-variant/30 p-5 rounded-3xl space-y-3">
+                            <div class="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                                <div>
+                                    <h4 class="font-bold text-sm text-on-surface flex items-center gap-2">
+                                        <span class="material-symbols-outlined text-amber-400 text-[18px]">date_range</span>
+                                        <span>This Week Schedule</span>
+                                    </h4>
+                                    <p id="payment-week-range-label" class="text-[10px] font-mono text-on-surface-variant mt-0.5">—</p>
+                                </div>
+                            </div>
+                            <div id="payment-weekly-list" class="space-y-2 max-h-96 overflow-y-auto pr-1 text-xs"></div>
+                        </div>
+
+                        <!-- Selected Month Breakdown (7 cols) -->
+                        <div class="lg:col-span-7 bg-surface-container-low border border-cyan-500/30 p-5 rounded-3xl space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/20 pb-3">
+                                <h4 class="font-bold text-sm text-on-surface flex items-center gap-2">
+                                    <span class="material-symbols-outlined text-cyan-400 text-[18px]">account_balance_wallet</span>
+                                    <span>Selected Month Breakdown</span>
+                                </h4>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" onclick="exportPaymentPdf()" title="Export Selected Month as PDF" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                                        <span class="material-symbols-outlined text-[14px]">picture_as_pdf</span>
+                                        <span>Month PDF</span>
+                                    </button>
+                                    <button type="button" onclick="stepPaymentMonth(1)" title="Older Month" class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-on-surface cursor-pointer">
+                                        <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+                                    </button>
+                                    <select id="payment-month-select" onchange="onPaymentMonthChange(this.value)"
+                                        class="bg-surface-container border border-cyan-500/40 px-3 py-1.5 rounded-xl text-xs font-mono text-on-surface outline-none cursor-pointer"></select>
+                                    <button type="button" onclick="stepPaymentMonth(-1)" title="Newer Month" class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest border border-outline-variant/30 text-on-surface cursor-pointer">
+                                        <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Simple 4 Summary Numbers -->
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div class="p-3 rounded-2xl bg-surface-container border border-outline-variant/30">
+                                    <div class="text-[10px] font-bold text-on-surface-variant">Sessions (<span id="pm-sessions-count">0</span>)</div>
+                                    <div id="pm-sessions-amount" class="text-base font-black text-emerald-400 font-mono mt-1">0 EGP</div>
+                                </div>
+                                <div class="p-3 rounded-2xl bg-surface-container border border-outline-variant/30">
+                                    <div class="text-[10px] font-bold text-on-surface-variant">Covers (<span id="pm-covers-count">0</span>)</div>
+                                    <div id="pm-covers-amount" class="text-base font-black text-violet-300 font-mono mt-1">0 EGP</div>
+                                </div>
+                                <div class="p-3 rounded-2xl bg-surface-container border border-outline-variant/30">
+                                    <div class="text-[10px] font-bold text-on-surface-variant">Added (<span id="pm-additions-count">0</span>)</div>
+                                    <div id="pm-additions-amount" class="text-base font-black text-amber-300 font-mono mt-1">0 EGP</div>
+                                </div>
+                                <div class="p-3 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-500/40">
+                                    <div id="pm-total-label" class="text-[10px] font-bold text-cyan-200 uppercase">Total</div>
+                                    <div id="pm-grand-total" class="text-lg font-black text-white font-mono mt-1">0 EGP</div>
+                                </div>
+                            </div>
+
+                            <!-- Month Type Breakdown Badges (Single Group vs Merged Groups) -->
+                            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+                                <span id="pm-type-single-badge" class="px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                                    Single Group: 0
+                                </span>
+                                <span id="pm-type-merge-badge" class="px-3 py-1 rounded-xl bg-violet-500/15 text-violet-300 border border-violet-500/30 font-bold">
+                                    Merged Groups: 0
+                                </span>
+                            </div>
+
+                            <!-- Month Detail Sub-tabs -->
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" id="pm-tab-sessions" onclick="switchPaymentMonthTab('sessions')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer">Sessions</button>
+                                <button type="button" id="pm-tab-covers" onclick="switchPaymentMonthTab('covers')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/30 cursor-pointer">Covers (For Whom)</button>
+                                <button type="button" id="pm-tab-additions" onclick="switchPaymentMonthTab('additions')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/30 cursor-pointer">WA Groups Added</button>
+                            </div>
+
+                            <div id="pm-detail-list" class="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs"></div>
+                        </div>
+                    </div>
+
+                    <!-- Covers & WhatsApp Group Additions Log (Dates, Status, & Totals) -->
+                    <div class="bg-surface-container-low border border-outline-variant/30 p-6 rounded-3xl space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/20 pb-3">
+                            <div>
+                                <h4 class="font-bold text-base text-on-surface flex items-center gap-2">
+                                    <span class="material-symbols-outlined text-amber-400 text-[20px]">event_note</span>
+                                    <span>Covers &amp; WhatsApp Group Additions Log</span>
+                                </h4>
+                                <p class="text-xs text-on-surface-variant mt-0.5">Exact dates when each cover session happened and when each group was added on WhatsApp, with status-based totals.</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <div class="flex items-center gap-1 bg-surface-container p-1 rounded-xl border border-outline-variant/30">
+                                    <button type="button" id="pa-filter-all" onclick="setPaymentActivityFilter('all')" class="px-3 py-1 rounded-lg text-xs font-bold bg-primary text-on-primary cursor-pointer">All</button>
+                                    <button type="button" id="pa-filter-covers" onclick="setPaymentActivityFilter('covers')" class="px-3 py-1 rounded-lg text-xs font-semibold text-on-surface-variant cursor-pointer">Covers</button>
+                                    <button type="button" id="pa-filter-additions" onclick="setPaymentActivityFilter('additions')" class="px-3 py-1 rounded-lg text-xs font-semibold text-on-surface-variant cursor-pointer">WA Groups Added</button>
+                                </div>
+                                <div class="flex items-center gap-1 bg-surface-container p-1 rounded-xl border border-outline-variant/30">
+                                    <button type="button" id="pa-scope-all" onclick="setPaymentActivityScope('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-500/20 text-cyan-300 cursor-pointer">All Time</button>
+                                    <button type="button" id="pa-scope-month" onclick="setPaymentActivityScope('month')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-on-surface-variant cursor-pointer">Selected Month</button>
+                                </div>
+                                <input type="text" id="payment-activity-search" oninput="renderPaymentActivityLog()" placeholder="Search group or person..."
+                                    class="bg-surface-container border border-outline-variant/30 px-3 py-1.5 rounded-xl text-xs text-on-surface outline-none focus:border-primary" />
+                            </div>
+                        </div>
+
+                        <!-- Totals Summary Strip -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <div class="p-3.5 rounded-2xl bg-surface-container border border-violet-500/30 flex items-center justify-between">
+                                <div>
+                                    <div class="text-[10px] font-bold text-violet-300 uppercase">Cover Sessions</div>
+                                    <div id="pa-covers-sub" class="text-[11px] font-mono text-on-surface-variant mt-0.5">0 sessions</div>
+                                </div>
+                                <div id="pa-covers-total" class="text-lg font-black font-mono text-violet-300">0 EGP</div>
+                            </div>
+                            <div class="p-3.5 rounded-2xl bg-surface-container border border-amber-500/30 flex items-center justify-between">
+                                <div>
+                                    <div class="text-[10px] font-bold text-amber-300 uppercase">WA Group Additions</div>
+                                    <div id="pa-additions-sub" class="text-[11px] font-mono text-on-surface-variant mt-0.5">0 groups</div>
+                                </div>
+                                <div id="pa-additions-total" class="text-lg font-black font-mono text-amber-300">0 EGP</div>
+                            </div>
+                            <div class="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-500/15 to-cyan-500/15 border border-emerald-500/30 flex items-center justify-between">
+                                <div>
+                                    <div class="text-[10px] font-bold text-emerald-300 uppercase">Combined Total</div>
+                                    <div id="pa-combined-sub" class="text-[11px] font-mono text-on-surface-variant mt-0.5">Covers + WA Additions</div>
+                                </div>
+                                <div id="pa-combined-total" class="text-lg font-black font-mono text-emerald-300">0 EGP</div>
+                            </div>
+                        </div>
+
+                        <div class="overflow-x-auto max-h-[440px] overflow-y-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead class="sticky top-0 z-10 bg-surface-container border-b border-outline-variant/30 text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                    <tr>
+                                        <th class="px-3 py-2.5">Category</th>
+                                        <th class="px-3 py-2.5">Group Name / Covered For</th>
+                                        <th class="px-3 py-2.5">Date</th>
+                                        <th class="px-3 py-2.5">Type</th>
+                                        <th class="px-3 py-2.5">Status</th>
+                                        <th class="px-3 py-2.5 text-right">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="payment-activity-tbody" class="divide-y divide-outline-variant/15"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Payment Modals (Isolated) -->
+    <!-- Add Own Group Modal -->
+    <div id="payment-add-group-modal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+        <div class="bg-surface-container-low w-full max-w-md rounded-3xl shadow-2xl border border-outline-variant/40 overflow-hidden">
+            <div class="p-5 border-b border-outline-variant/30 flex justify-between items-center bg-surface-container">
+                <h3 class="font-bold text-base text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[22px]">group_add</span>
+                    <span>Add New Group</span>
+                </h3>
+                <button type="button" onclick="closePaymentModals()" class="material-symbols-outlined text-on-surface-variant hover:text-error p-1 cursor-pointer">close</button>
+            </div>
+            <form onsubmit="event.preventDefault(); submitPaymentAddGroup();" class="p-5 space-y-4 text-xs">
+                <div class="space-y-1">
+                    <label class="font-bold text-on-surface-variant">Group Name (name)</label>
+                    <input type="text" id="pag-name" required placeholder="e.g. Q10-B1-UIUX" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-primary" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="font-bold text-on-surface-variant">Start Date (date)</label>
+                        <input type="date" id="pag-date" required class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface font-mono outline-none focus:border-primary" />
+                    </div>
+                    <div class="space-y-1">
+                        <label class="font-bold text-on-surface-variant">Type (type)</label>
+                        <select id="pag-type" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-primary">
+                            <option value="Single">Single (200 EGP)</option>
+                            <option value="Merge">Merge (300 EGP)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label class="font-bold text-on-surface-variant">Time (optional)</label>
+                    <input type="text" id="pag-time" value="19:00 - 22:00" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface font-mono outline-none focus:border-primary" />
+                </div>
+                <p class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 p-2.5 rounded-xl">
+                    Grants a flat 200 EGP one-time WhatsApp group addition bonus in the month of Session #1 (regardless of Single/Merge), and tracks 10 weekly sessions automatically.
+                </p>
+                <button type="submit" id="btn-submit-pag" class="w-full py-3 rounded-xl bg-primary text-on-primary font-black uppercase cursor-pointer hover:brightness-110">Save to Sheet</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- "I Covered Here" Modal -->
+    <div id="payment-add-cover-modal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+        <div class="bg-surface-container-low w-full max-w-md rounded-3xl shadow-2xl border border-violet-500/40 overflow-hidden">
+            <div class="p-5 border-b border-outline-variant/30 flex justify-between items-center bg-surface-container">
+                <h3 class="font-bold text-base text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-violet-400 text-[22px]">volunteer_activism</span>
+                    <span>I Covered Here</span>
+                </h3>
+                <button type="button" onclick="closePaymentModals()" class="material-symbols-outlined text-on-surface-variant hover:text-error p-1 cursor-pointer">close</button>
+            </div>
+            <form onsubmit="event.preventDefault(); submitPaymentAddCover();" class="p-5 space-y-4 text-xs">
+                <div class="space-y-1">
+                    <label class="font-bold text-on-surface-variant">Group Name (name)</label>
+                    <input type="text" id="pac-name" required placeholder="e.g. Q9-B3-Flutter" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-violet-400" />
+                </div>
+                <div class="space-y-1">
+                    <label class="font-bold text-on-surface-variant">Covered For (cover)</label>
+                    <input type="text" id="pac-cover" required placeholder="Instructor / Person Name" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-violet-400" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label class="font-bold text-on-surface-variant">Session Date (date)</label>
+                        <input type="date" id="pac-date" required class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface font-mono outline-none focus:border-violet-400" />
+                    </div>
+                    <div class="space-y-1">
+                        <label class="font-bold text-on-surface-variant">Type (type)</label>
+                        <select id="pac-type" class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-violet-400">
+                            <option value="Single">Single (200 EGP)</option>
+                            <option value="Merge">Merge (300 EGP)</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="text-[11px] text-violet-300 bg-violet-500/10 border border-violet-500/25 p-2.5 rounded-xl">
+                    Recorded as a single cover session on this date (200 or 300 after 10 PM Cairo). No session number and no group addition bonus.
+                </p>
+                <button type="submit" id="btn-submit-pac" class="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black uppercase cursor-pointer">Save Cover to Sheet</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Covered By Other Modal -->
+    <div id="payment-covered-by-modal" class="hidden fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+        <div class="bg-surface-container-low w-full max-w-sm rounded-3xl shadow-2xl border border-amber-500/40 overflow-hidden">
+            <div class="p-5 border-b border-outline-variant/30 flex justify-between items-center bg-surface-container">
+                <h3 class="font-bold text-sm text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-amber-400 text-[20px]">swap_horiz</span>
+                    <span>Covered By Someone Else</span>
+                </h3>
+                <button type="button" onclick="closePaymentModals()" class="material-symbols-outlined text-on-surface-variant hover:text-error p-1 cursor-pointer">close</button>
+            </div>
+            <form onsubmit="event.preventDefault(); submitPaymentCoveredByOther();" class="p-5 space-y-4 text-xs">
+                <div id="pcb-summary" class="text-on-surface-variant font-mono text-[11px] bg-surface-container p-2.5 rounded-xl"></div>
+                <div class="space-y-1">
+                    <label class="font-bold text-on-surface-variant">Who covered for you?</label>
+                    <input type="text" id="pcb-person" required placeholder="Enter instructor name..." class="w-full bg-surface-container border border-outline-variant/40 px-3 py-2.5 rounded-xl text-on-surface outline-none focus:border-amber-400" />
+                </div>
+                <p class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 p-2.5 rounded-xl">
+                    This session still counts toward the 10 group sessions, with 0 EGP added to your salary.
+                </p>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 text-on-primary font-black cursor-pointer">Confirm &amp; Save</button>
+            </form>
+        </div>
+    </div>
+
         </main>
     </div>
 
@@ -2618,6 +3061,7 @@
     <script src="js/absentTab.js"></script>
     <script src="js/onlineSheet.js"></script>
     <script src="js/groupChecker.js"></script>
+    <script src="js/payment.js"></script>
     <script src="js/bootstrap.js"></script>
 
 </body>

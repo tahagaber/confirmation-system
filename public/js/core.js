@@ -520,6 +520,10 @@ function switchMainTab(tabId, btnElem) {
     if (tabId === 'group-checker') {
         if (typeof initGroupCheckerTab === 'function') initGroupCheckerTab();
     }
+
+    if (tabId === 'payment') {
+        if (typeof initPaymentTab === 'function') initPaymentTab();
+    }
 }
 
 // Time Filter Change Handler (Current Batch / 30 Days / Quarterly / Custom)
